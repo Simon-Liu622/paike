@@ -1,0 +1,3216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>智能排课系统</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; margin: 0; padding: 0; background-color: #f4f6f8; color: #333; }
+        .top-nav { background: #001529; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+        .top-nav h1 { margin: 0; font-size: 18px; color: #fff;}
+        .user-info { font-size: 13px; display: flex; gap: 15px; align-items: center;}
+        .nav-btn { background: #1890ff; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s;}
+        .nav-btn:hover { background: #40a9ff; }
+        .nav-btn.danger { background: #ff4d4f; }
+        .nav-btn.success { background: #52c41a; }
+        .nav-btn.success:hover { background: #73d13d; }
+
+        /* ===== 使用说明弹窗 ===== */
+        #manualModal .docx-preview-wrap { background: #fff; min-height: 300px; }
+        #manualPreviewBody { overflow-y: auto; flex: 1; border: 1px solid #f0f0f0; border-radius: 6px; background: #fafafa; padding: 8px; }
+        #manualPreviewBody .docx-wrapper { background: #fff !important; padding: 20px !important; }
+        #manualNoFile { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 200px; color: #999; gap: 8px; }
+        #manualLoadingTip { text-align: center; padding: 40px; color: #1890ff; font-size: 13px; }
+        
+        #authScreen { display: flex; justify-content: center; align-items: center; height: 100vh; background: #f0f2f5; }
+        .auth-box { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 300px; text-align: center; }
+        .auth-box h2 { color: #1890ff; margin-top: 0; margin-bottom: 20px;}
+        .auth-box input { width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #d9d9d9; border-radius: 4px; box-sizing: border-box; }
+        .auth-box .btn { width: 100%; padding: 10px; font-size: 14px; margin-bottom: 10px;}
+        .switch-link { color: #1890ff; font-size: 12px; cursor: pointer; }
+        
+        /* ===== 顶层布局: 左面板组 + 拖拽分隔 + 主工作区 ===== */
+        #appContainer { display: flex; height: calc(100vh - 46px); overflow: hidden; }
+
+        /* 左侧面板组 */
+        .left-panels-wrapper { display: flex; gap: 0; flex-shrink: 0; transition: width 0.3s ease, opacity 0.3s ease; overflow: hidden; align-items: stretch; }
+        .left-panels-wrapper.expanded { width: 660px; opacity: 1; }
+        .left-panels-wrapper.h-collapsed { 
+            width: 0 !important; 
+            opacity: 0 !important; 
+            pointer-events: none; 
+        }
+
+        /* 左侧内部: side-panel + 垂直分隔 + middle-panel */
+        .left-inner { display: flex; height: 100%; width: 100%; }
+        .side-panel { width: 270px; flex-shrink: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+        .middle-panel { flex: 1; min-width: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+
+        /* 垂直分隔条 (左内部) */
+        .v-divider-inner { width: 5px; flex-shrink: 0; background: #e8e8e8; cursor: col-resize; transition: background 0.2s; position: relative; }
+        .v-divider-inner:hover, .v-divider-inner.dragging { background: #1890ff; }
+        .v-divider-inner::after { content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 1px; height: 40px; background: rgba(0,0,0,0.15); }
+
+        /* 左侧收起 Tab */
+        .left-toggle-tab { width: 28px; flex-shrink: 0; background: linear-gradient(180deg, #001529 0%, #002140 100%); color: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; user-select: none; transition: background 0.2s; box-shadow: 2px 0 6px rgba(0,0,0,0.1); padding: 12px 0; gap: 2px; }
+        .left-toggle-tab:hover { background: linear-gradient(180deg, #1890ff 0%, #096dd9 100%); }
+        .left-toggle-tab .toggle-arrow { font-size: 12px; margin-bottom: 8px; display: block; transition: transform 0.3s; }
+        .left-toggle-tab.is-collapsed .toggle-arrow { transform: rotate(180deg); }
+        .left-toggle-tab span.tab-label { writing-mode: vertical-rl; letter-spacing: 5px; font-size: 11px; }
+
+        /* 主工作区分隔条 */
+        .v-divider-main { width: 6px; flex-shrink: 0; background: #e8e8e8; cursor: col-resize; transition: background 0.2s; z-index: 5; position: relative; }
+        .v-divider-main:hover, .v-divider-main.dragging { background: #1890ff; }
+        .v-divider-main::after { content: '⠿'; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #bbb; font-size: 14px; pointer-events: none; }
+
+        /* 主工作区 */
+        .main-panel { flex: 1; min-width: 300px; overflow-y: auto; padding: 12px; }
+
+        .panel { background: #fff; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        
+        h2 { border-left: 4px solid #1890ff; padding-left: 10px; font-size: 15px; margin: 0 0 10px 0; color: #1f2f3d;}
+        h3 { font-size: 13px; color: #555; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px;}
+        
+        .upload-area { border: 2px dashed #1890ff; padding: 12px; text-align: center; border-radius: 8px; background: #e6f7ff; cursor: pointer; transition: 0.3s;}
+        .btn { cursor: pointer; padding: 8px; border-radius: 4px; border: none; font-weight: bold; color: white; background: #1890ff; width: 100%; font-size: 13px; transition: 0.2s;}
+        .btn:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-add { background: #52c41a; margin-top: 12px; }
+        .btn-danger { background: #ff4d4f; }
+        .btn-warning { background: #faad14; color: #fff;}
+        .btn-reset { background: #fff; color: #ff4d4f; border: 1px solid #ff4d4f; }
+        .btn-reset:hover { background: #fff2f0; }
+        
+        /* ===== 折叠面板 ===== */
+        .collapsible-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; }
+        .collapsible-header h2 { margin: 0; }
+        .collapse-icon { font-size: 18px; transition: transform 0.3s; color: #999; }
+        .collapse-icon.collapsed { transform: rotate(-90deg); }
+        .collapsible-body { overflow: hidden; transition: max-height 0.35s ease, opacity 0.3s ease; max-height: 2000px; opacity: 1; }
+        .collapsible-body.collapsed { max-height: 0; opacity: 0; }
+        /* 规则构建器区域高度约为默认可展开上限的 90% */
+        #ruleBuilderPanel .collapsible-body { max-height: 1800px; }
+        
+        .unified-rule-box { border: 1px solid #eee; border-radius: 6px; padding: 12px; background: #fafafa; margin-top: 8px;}
+        .form-group { margin-bottom: 10px; }
+        .form-group > label { display: block; font-size: 13px; font-weight: bold; color: #444; margin-bottom: 5px; }
+        .form-control { width: 100%; padding: 7px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 13px; box-sizing: border-box; }
+        .form-control:disabled { background: #f5f5f5; color: #888; }
+        
+        .action-row { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 5px; }
+        .action-row label { font-size: 13px; font-weight: bold; color: #444; margin: 0; }
+        .action-links { font-size: 12px; }
+        .action-links a { color: #1890ff; text-decoration: none; margin-left: 8px; }
+        .action-links a:hover { text-decoration: underline; }
+        
+        .check-group-box { border: 1px solid #d9d9d9; border-radius: 4px; padding: 6px; background: #fff; max-height: 160px; overflow-y: auto; box-sizing: border-box;}
+        .check-group-box label { display: flex; align-items: center; gap: 8px; padding: 5px 4px; cursor: pointer; font-size: 13px; margin: 0; border-bottom: 1px solid #f5f5f5; color: #333;}
+        .check-group-box label:hover { background: #e6f7ff; }
+        .check-group-box input[type="checkbox"] { margin: 0; width: 14px; height: 14px; cursor: pointer;}
+        
+        .grid-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+        .grid-2col .check-group-box { height: 130px; }
+        .flex-wrap-checks { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px; }
+        .flex-wrap-checks label { width: 45%; border-bottom: none; padding: 3px 2px; }
+        
+        .extra-setting-box { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #d9d9d9; }
+        
+        .rule-list { list-style: none; padding: 0; margin: 0; max-height: 250px; overflow-y: auto; }
+        .rule-item { background: #fafafa; border: 1px solid #e8e8e8; margin-bottom: 5px; padding: 7px; border-radius: 4px; font-size: 11px; position: relative; border-left: 3px solid #1890ff; line-height: 1.4;}
+        .rule-item .del-btn { position: absolute; right: 7px; top: 7px; color: #ff4d4f; cursor: pointer; font-weight: bold; font-size: 14px;}
+        .rule-badge { display: inline-block; background: #e6f7ff; color: #1890ff; padding: 2px 4px; border-radius: 4px; font-size: 10px; margin-bottom: 3px;}
+        
+        /* ===== 分步排课面板 ===== */
+        .step-scheduler { margin-top: 12px; border-top: 1px dashed #d9d9d9; padding-top: 12px; }
+        .step-card { background: #fafafa; border: 1px solid #e8e8e8; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+        .step-card h4 { margin: 0 0 6px 0; font-size: 13px; color: #1890ff; display: flex; align-items: center; gap: 6px; }
+        .step-card .step-status { font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+        .step-status.done { background: #f6ffed; color: #52c41a; border: 1px solid #b7eb8f; }
+        .step-status.pending { background: #fff7e6; color: #fa8c16; border: 1px solid #ffd591; }
+        .step-status.locked { background: #e6f7ff; color: #1890ff; border: 1px solid #91d5ff; }
+        .step-actions { display: flex; gap: 6px; margin-top: 6px; }
+        .step-actions .btn { margin: 0; width: auto; padding: 4px 10px; font-size: 12px; }
+        .concurrency-input { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 12px; }
+        .concurrency-input input { width: 48px; padding: 3px; text-align: center; }
+        .concurrency-input label { font-weight: normal; color: #555; }
+
+        /* ===== 课表样式 ===== */
+        table { width: 100%; border-collapse: collapse; background: #fff; table-layout: fixed; font-size: 12px; margin-bottom: 12px;}
+        th, td { border: 1px solid #e8e8e8; padding: 2px; text-align: center; height: 48px; vertical-align: middle;}
+        th { background: #fafafa; }
+        .noon { background: #f5f5f5; color: #999; font-weight: bold; height: 18px !important;}
+        
+        .cell-card { border-radius: 4px; padding: 2px; transition: 0.2s; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: center; position: relative; cursor: pointer;}
+        /* 双击提示 */
+        .cell-card:hover::after { content: '双击查看教师'; position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: rgba(0,0,0,0.7); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 3px; pointer-events: none; z-index: 100; }
+        .cell-card:hover { background: #e6f7ff; outline: 1px solid #1890ff; }
+        .cell-empty { color: #ccc; font-style: italic; cursor: pointer; height: 100%; display: flex; align-items: center; justify-content: center;}
+        .cell-empty:hover { background: #f6ffed; outline: 1px dashed #52c41a; }
+        
+        .manual-pin { position: absolute; top: -2px; left: -2px; font-size: 12px; }
+        /* 雷达/冲突探测违规：感叹号 + 明显的红粉渐变与描边（班级视图 .cell-card） */
+        .cell-card.conflict {
+            background: linear-gradient(145deg, #fff1f0 0%, #ffccc7 55%, #ffa39e 100%) !important;
+            border: 2px solid #cf1322 !important;
+            box-shadow:
+                0 0 0 1px rgba(207, 19, 34, 0.35),
+                0 2px 8px rgba(255, 77, 79, 0.35),
+                inset 0 1px 0 rgba(255, 255, 255, 0.5);
+            animation: conflictRadarPulse 1.4s ease-in-out infinite;
+        }
+        .cell-card.conflict b { color: #a8071a !important; }
+        .cell-card.conflict span { color: #595959 !important; }
+        .cell-card.conflict::after {
+            content: "⚠️";
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            font-size: 13px;
+            filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.9));
+            z-index: 2;
+        }
+        @keyframes conflictRadarPulse {
+            0%, 100% { box-shadow: 0 0 0 1px rgba(207, 19, 34, 0.35), 0 2px 8px rgba(255, 77, 79, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+            50% { box-shadow: 0 0 0 3px rgba(255, 77, 79, 0.25), 0 2px 12px rgba(255, 77, 79, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+        }
+        /* 班级卡片内格略小，加强边框对比 */
+        .class-card .cell-card.conflict { border-width: 2px !important; }
+        /* 选中状态下仍保留违规红色提示（与选中黄边叠加） */
+        .cell-card.conflict.cell-selected {
+            background: linear-gradient(145deg, #fff7e6 0%, #ffccc7 45%, #ffa39e 100%) !important;
+            border: 2px solid #ff4d4f !important;
+            box-shadow: 0 0 0 2px #faad14, 0 0 10px rgba(255, 77, 79, 0.45) !important;
+            animation: none;
+        }
+        .cell-card.conflict.cell-selected::before { color: #d4380d; }
+        /* 违规格不要用默认 hover 蓝底盖住红色 */
+        .cell-card.conflict:hover {
+            background: linear-gradient(145deg, #ffe8e6 0%, #ffb3a8 55%, #ff8d85 100%) !important;
+            outline: none !important;
+        }
+        /* 教师视图：同一节次多班并列显示班级名 */
+        .view-pane-right .cell-card.teacher-slot-multi { min-height: 36px; justify-content: flex-start; padding-top: 3px; padding-bottom: 3px; }
+        .view-pane-right .cell-card.teacher-slot-multi .teacher-view-classes { font-size: 12px; font-weight: 700; color: #1890ff; line-height: 1.25; word-break: break-all; text-align: center; max-width: 100%; display: block; }
+        .view-pane-right .cell-card.teacher-slot-multi .teacher-view-subj { font-size: 9px; color: #888; line-height: 1.2; display: block; margin-top: 3px; text-align: center; }
+        .cell-filter-dimmed { opacity: 0.28 !important; filter: grayscale(0.85); pointer-events: auto; }
+        .cell-filter-dimmed .cell-filter-hint { font-size: 8px; color: #bbb; }
+
+        /* 教师视图：整格底色（td） */
+        td.td-conflict-cell {
+            background: linear-gradient(180deg, #fff2f0 0%, #ffd4cf 100%) !important;
+            border: 2px solid #cf1322 !important;
+            box-shadow: inset 0 0 12px rgba(255, 77, 79, 0.2);
+            padding: 2px !important;
+        }
+        /* 兼容旧 .conflict 单类名（若有遗漏） */
+        .conflict:not(.cell-card) { background: #fff2f0 !important; border: 2px solid #ff4d4f !important; }
+
+        /* 【新增】未保存的手工修改标识样式 */
+        .cell-unsaved { background: #f9f0ff !important; border: 2px dashed #b37feb !important; }
+        .cell-empty-unsaved { background: #f9f0ff; border: 2px dashed #d3adf7; box-sizing: border-box; }
+        
+        /* 拖拽相关 */
+        .cell-card[draggable="true"] { cursor: grab; }
+        .cell-card[draggable="true"]:active { cursor: grabbing; }
+        .drag-over { background: #d6f5d6 !important; outline: 2px dashed #52c41a !important; }
+        .dragging { opacity: 0.4; transform: scale(0.95); }
+        
+        /* 单击选中 - 黄色高亮 (置于 unsaved 之后覆盖优先) */
+        .cell-selected { background: #fffbe6 !important; border: 2px solid #faad14 !important; box-shadow: 0 0 8px rgba(250,173,20,0.4); }
+        .cell-selected::before { content: "✦"; position: absolute; top: -4px; right: -4px; font-size: 10px; color: #faad14; }
+        /* 取消 hover 的双击提示（选中状态下） */
+        .cell-selected:hover::after { display: none; }
+        
+        /* 交换后标记 - 绿色呼吸 */
+        .cell-swapped { background: #f6ffed !important; border: 2px solid #52c41a !important; animation: swapGlow 2s ease 2; }
+        @keyframes swapGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(82,196,26,0); } 50% { box-shadow: 0 0 10px 3px rgba(82,196,26,0.35); } }
+        
+        /* ===== 左右双视图布局 ===== */
+        .dual-view-container { display: flex; gap: 0; height: calc(100vh - 160px); }
+
+        /* 班级视图 */
+        .view-pane-left { overflow-y: auto; min-width: 0; padding-right: 10px; }
+        /* 内部分隔 */
+        .dual-divider { width: 6px; flex-shrink: 0; background: #e8e8e8; cursor: col-resize; transition: background 0.2s; position: relative; border-radius: 3px; }
+        .dual-divider:hover, .dual-divider.dragging { background: #1890ff; }
+        .dual-divider::after { content: '⠿'; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #bbb; font-size: 14px; pointer-events: none; }
+        /* 教师视图 */
+        .view-pane-right { overflow-y: auto; min-width: 220px; padding-left: 10px; }
+
+        .view-pane-header { position: sticky; top: 0; background: #fff; z-index: 10; padding: 6px 0; border-bottom: 2px solid #1890ff; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+        .view-pane-header h3 { margin: 0; border: none; padding: 0; font-size: 14px; color: #1890ff; }
+        
+        /* 班级视图三列布局 */
+        .class-grid-2col { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        .class-card { border: 1px solid #e8e8e8; border-radius: 8px; overflow: hidden; background: #fff; transition: box-shadow 0.2s; }
+        .class-card:hover { box-shadow: 0 2px 12px rgba(24,144,255,0.15); }
+        .class-card-header { background: linear-gradient(135deg, #1890ff 0%, #096dd9 100%); color: white; padding: 7px 9px; font-size: 13px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+        .class-card-header .bzr-tag { font-size: 11px; font-weight: normal; background: rgba(255,255,255,0.25); padding: 2px 6px; border-radius: 10px; }
+        .class-card table { font-size: 10px; margin: 0; }
+        .class-card th, .class-card td { height: 34px; padding: 1px; }
+        .class-card .cell-card { font-size: 10px; }
+        .class-card .cell-card b { font-size: 10px; }
+        .class-card .cell-card span { font-size: 9px; }
+        /* 班级视图中取消双击提示 tooltip */
+        .class-card .cell-card:hover::after { display: none; }
+        
+        .modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); z-index: 1000; width: 340px;}
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.4); z-index: 999;}
+        
+        .log-area { font-family: monospace; font-size: 11px; background: #1f1f1f; color: #52c41a; padding: 10px; border-radius: 4px; height: 90px; overflow-y: auto; line-height: 1.4; margin-top: 8px;}
+        /* 中间栏：原在「自动排课」下，现置于规则构建器下方 */
+        .log-area--middle { margin-top: 0; width: 100%; box-sizing: border-box; flex-shrink: 0; }
+        /* 规则构建器内多选区略压缩，为下方日志留出可视空间 */
+        #ruleBuilderBody .check-group-box:not(.flex-wrap-checks) { max-height: 100px; }
+        #ruleBuilderBody .check-group-box.flex-wrap-checks { max-height: 76px; }
+        #ruleBuilderBody .check-group-box label { padding: 3px 4px; font-size: 12px; }
+        #ruleBuilderBody .grid-2col .check-group-box { height: 100px; max-height: 100px; }
+        .error-list { background: #fff2f0; border: 1px solid #ffccc7; padding: 12px; border-radius: 4px; font-size: 13px; max-height: 140px; overflow-y: auto; display: none; margin-bottom: 12px;}
+        .error-item { color: #cf1322; margin-bottom: 5px; border-bottom: 1px dashed #ffccc7; padding-bottom: 5px;}
+        .alert-box { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; padding: 10px; font-size: 12px; border-radius: 4px;}
+        .teacher-view-msg { font-size: 14px; color: #faad14; background: #fffbe6; padding: 12px; border: 1px solid #ffe58f; border-radius: 6px; margin-bottom: 12px; text-align: center;}
+
+        /* 双击高亮：教师课表中已激活的教师课用蓝色标注 */
+        .teacher-cell-active { background: #bae7ff !important; outline: 2px solid #1890ff !important; }
+
+        /* 单击选中状态下，教师视图对应课也高亮 */
+        .cell-card.active-cell { background: #bae7ff !important; outline: 2px solid #1890ff !important; }
+
+    </style>
+</head>
+<body>
+
+<div id="authScreen">
+    <div class="auth-box" id="loginBox">
+        <h2>排课系统登录</h2>
+        <input type="text" id="l_user" placeholder="用户名 (管理员: admin1)">
+        <input type="password" id="l_pass" placeholder="密码">
+        <button class="btn" onclick="login()">登录</button>
+        <div class="switch-link" onclick="toggleAuth('reg')" style="margin-top: 15px;">普通教师点击这里注册</div>
+    </div>
+    <div class="auth-box" id="regBox" style="display: none;">
+        <h2>注册账号</h2>
+        <input type="text" id="r_user" placeholder="设定用户名">
+        <input type="password" id="r_pass" placeholder="设定密码">
+        <input type="text" id="r_invite" placeholder="邀请码（选填，有码注册为管理员）" style="margin-top: 6px;">
+        <button class="btn btn-add" onclick="register()">注册</button>
+        <div class="switch-link" onclick="toggleAuth('login')" style="margin-top: 15px;">已有账号？返回登录</div>
+    </div>
+</div>
+
+<div id="appScreen" style="display: none;">
+    <div class="top-nav">
+        <h1>🏫 智能排课系统</h1>
+        <div class="user-info">
+            <span id="navUserInfo"></span>
+            <button class="nav-btn success" onclick="openManualModal()">📖 使用说明</button>
+            <button class="nav-btn" id="btnManageAcc" style="display:none;" onclick="openAccountManager()">👥 账号与赋权</button>
+            <button class="nav-btn" id="btnVersionMgr" style="display:none;" onclick="openVersionManager()">📋 版本管理</button>
+            <button class="nav-btn danger" onclick="logout()">退出登录</button>
+        </div>
+    </div>
+
+    <div id="appContainer">
+        <div class="left-panels-wrapper expanded" id="leftPanelsWrapper">
+            <div class="left-inner" id="leftInner">
+                <div class="side-panel" id="pnlData">
+                    <div class="panel">
+                        <h2>1. 数据中心</h2>
+                        <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+                            <input type="file" id="fileInput" hidden accept=".xlsx, .xls" onchange="handleFile(this)">
+                            <b id="fileName" style="color: #1890ff; font-size: 13px;">📁 导入人事 Excel</b>
+                        </div>
+                        <div style="margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                            <button type="button" class="btn" style="background:#fff; color:#722ed1; border:1px solid #d3adf7; font-size:12px; padding:8px 12px;" onclick="window.location.href=apiUrl('/api/template/hr_xlsx')">📥 下载人事 Excel 模板</button>
+                            <span style="font-size: 11px; color: #888; line-height: 1.45; flex: 1; min-width: 160px;">先下载空白模板，按本校情况填写后再用上方「导入人事 Excel」上传。</span>
+                        </div>
+                        <div id="dataStat" style="font-size: 12px; color: #666; margin-top: 8px;">等待导入...</div>
+                        <div class="grid-2col" style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed #d9d9d9;">
+                            <button class="btn" style="background:#fff; color:#1890ff; border:1px solid #1890ff; font-size:12px;" onclick="exportScheduleXlsx()">💾 导出当前课表</button>
+                            <button class="btn" style="background:#fff; color:#52c41a; border:1px solid #52c41a; font-size:12px;" onclick="document.getElementById('fileInputSchedule').click()">📂 导入已有课表</button>
+                            <input type="file" id="fileInputSchedule" hidden accept=".xlsx,.xls,.json" onchange="importScheduleAuto(this)">
+                            <label style="grid-column: 1 / -1; margin-top: 6px; font-size: 11px; color: #666; line-height: 1.45; cursor: pointer; display: flex; align-items: flex-start; gap: 6px;">
+                                <input type="checkbox" id="exportChangedOnlyXlsx" style="margin-top: 3px; flex-shrink: 0;" />
+                                <span>仅导出相对<strong>最近一次「保存版本」</strong>后的变更</span>
+                            </label>
+                            <div id="exportGradeFilterRow" style="grid-column: 1 / -1; margin-top: 6px; display: none; align-items: center; gap: 6px;">
+                                <label style="font-size: 11px; color: #555; white-space: nowrap;">导出年级:</label>
+                                <select id="exportGradeFilter" style="padding: 3px 6px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 11px; min-width: 80px;">
+                                    <option value="">全部年级</option>
+                                </select>
+                                <span style="font-size: 10px; color: #999;">可分年级单独导出</span>
+                            </div>
+                        </div>
+                        
+                        <div id="fillSettingsBlock" style="display:none; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #d9d9d9;">
+                            <div style="font-size: 11px; color: #ff4d4f; margin-bottom: 7px;">* 请先完成课时补齐设置才能排课</div>
+                            <button class="btn" style="background:#faad14; color:#fff;" onclick="openFillModal()" id="btnFill">📚 设置自习与班会</button>
+                        </div>
+
+                        <div class="step-scheduler" id="stepSchedulerBlock" style="display:none;">
+                            <h3 style="color: #1890ff; margin-bottom: 8px;">📋 排课操作</h3>
+                            <!-- 优先排某门课 -->
+                            <div class="step-card" id="stepPrioritySubj">
+                                <h4>⭐ 优先排特定科目 <span class="step-status pending" id="stepPrioritySubj_status">未锁定</span></h4>
+                                <div style="font-size: 11px; color: #666; margin-bottom: 6px;">读取规则库，先排指定科目，再排其余课程。</div>
+                                <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">
+                                    <label style="font-size:12px; font-weight:bold; color:#555; white-space:nowrap;">选科目：</label>
+                                    <select id="prioritySubjectSel" class="form-control" style="flex:1; padding:4px; font-size:12px;" onchange="updateStepStatuses()">
+                                        <option value="">-- 请先导入数据 --</option>
+                                    </select>
+                                </div>
+                                <div class="step-actions">
+                                    <button class="btn" style="background:#52c41a;" onclick="autoSchedulePrioritySubject()" id="btnAutoPrioritySubj">⚙️ 优先排此科</button>
+                                    <button class="btn btn-warning" onclick="lockPrioritySubject()" id="btnLockPrioritySubj">🔒 锁定</button>
+                                </div>
+                            </div>
+                            <!-- 排剩余全部课程 -->
+                            <div class="step-card">
+                                <h4>📚 排全部剩余课程</h4>
+                                <p id="mainSchedulerHint" style="font-size:12px;color:#fa8c16;margin:0 0 8px 0;line-height:1.5;">
+                                    ⚠️ 建议先完成「📚 设置自习与班会」并保存；未完成时点「自动排课」也会<strong>直接请求</strong> <code>/api/schedule/run</code>（仅当未检测到自习/班会时会再确认一次）。
+                                </p>
+                                <div class="step-actions">
+                                    <button type="button" class="btn" onclick="window.runScheduler()" id="startBtn" title="主排课引擎">⚙️ 自动排课</button>
+                                    <button class="btn btn-reset" onclick="resetSchedule()" id="resetBtn" disabled style="width: 60px; padding: 4px;">🔄 重置</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="logArea" class="log-area log-area--middle" style="display: block;">&gt; 排课日志：优先排课、自动排课、分步科目等运行后将显示在此。</div>
+                </div>
+
+                <div class="v-divider-inner" id="vDividerInner"></div>
+
+                <div class="middle-panel" id="pnlRule">
+                    <div class="panel" id="ruleBuilderPanel">
+                        <div class="collapsible-header" onclick="toggleCollapse('ruleBuilderBody', 'ruleBuilderIcon')">
+                            <h2>2. 规则构建器</h2>
+                            <span class="collapse-icon" id="ruleBuilderIcon">▼</span>
+                        </div>
+                        <div class="collapsible-body" id="ruleBuilderBody">
+                            <div id="noDataAlert" class="alert-box" style="margin-top:8px;">⚠️ 请先在左侧导入 Excel，以解锁教师和课程名单！</div>
+                            <div class="form-group" style="border-bottom: 2px dashed #eee; padding-bottom: 12px; margin-bottom: 0; margin-top: 8px;">
+                                <label>选择规则大类：</label>
+                                <select class="form-control" id="ruleCategory" onchange="renderRuleForm()" style="background: #f6ffed; border-color: #b7eb8f; font-weight: bold; color: #389e0d;">
+                                    <option value="block">🚫 禁排时间</option>
+                                    <option value="whitelist">✅ 锁定时间</option>
+                                    <option value="sync">📏 进度齐头</option>
+                                    <option value="class_sync">🔀 多班同步排课</option>
+                                    <option value="consecutive">🔗 连堂与散排控制</option>
+                                    <option value="daily_max">⚖️ 每日最高课时</option>
+                                    <option value="max_days">📅 每周驻校天数</option>
+                                    <option value="concurrent">🏛️ 场地并发容量</option>
+                                    <option value="commute">🚌 跨校区通勤缓冲</option>
+                                </select>
+                            </div>
+                            <div id="dynamicFormArea" style="display: none;"></div>
+                            <button class="btn btn-add" id="addRuleBtn" onclick="addCustomRule()" disabled>➕ 批量添加至规则库</button>
+                        </div>
+                    </div>
+
+                    <!-- 3. 当前生效规则库 -->
+                    <div class="panel" style="margin-top:0;">
+                        <div class="collapsible-header" onclick="toggleCollapse('ruleListBody', 'ruleListIcon')">
+                            <h2>3. 当前生效规则库</h2>
+                            <span class="collapse-icon" id="ruleListIcon">▼</span>
+                        </div>
+                        <div class="collapsible-body" id="ruleListBody">
+                            <div style="display: flex; gap: 8px; margin-bottom: 8px; border-bottom: 1px dashed #eee; padding-bottom: 8px;">
+                                <button class="btn" style="background:#fff; color:#1890ff; border:1px solid #1890ff; padding: 4px; font-size: 11px;" onclick="exportRules()">💾 导出规则</button>
+                                <button class="btn" style="background:#fff; color:#52c41a; border:1px solid #52c41a; padding: 4px; font-size: 11px;" onclick="document.getElementById('fileInputRules').click()">📂 导入规则</button>
+                                <input type="file" id="fileInputRules" hidden accept=".json" onchange="importRules(this)">
+                            </div>
+                            <ul class="rule-list" id="activeRuleList"><div style="color:#999; text-align:center; padding: 16px;">暂无自定义规则</div></ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="left-toggle-tab" id="leftToggleTab" onclick="toggleLeftPanels()" title="收起/展开设置面板">
+            <span class="toggle-arrow">◀</span>
+            <span class="tab-label">设置面板</span>
+        </div>
+
+        <div class="v-divider-main" id="vDividerMain"></div>
+
+        <div class="main-panel panel" id="mainPanel">
+            <div id="teacherWelcome" style="display:none;" class="teacher-view-msg"></div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;" id="adminToolbar">
+                <h2 id="viewTitle">4. 课表交互工作台</h2>
+                <div id="actionHint" style="color: #faad14; font-weight: bold; display: none; font-size: 12px; background: #fffbe6; padding: 5px 10px; border-radius: 4px; border: 1px solid #ffe58f;">
+                    <span id="actionHintText">🔄 已选中一节课，点击另一节课交换，或拖拽到目标位置</span> 
+                    <button class="btn btn-danger" style="width:auto; padding: 2px 8px; margin:0 0 0 10px; font-size: 11px;" onclick="cancelSwap()">✕ 取消选中</button>
+                </div>
+            </div>
+            
+            <div id="errorReport" class="error-list"></div>
+
+            <div id="viewTabs" style="margin-bottom: 8px; display: none;">
+                <button onclick="acknowledgeConflicts()" id="btnAckConflicts" class="btn" style="width: auto; padding: 5px 12px; float: right; background: #fff; color: #555; border: 1px solid #d9d9d9; margin-left: 8px;">✅ 忽略当前标红</button>
+                <button onclick="runConflictDetector()" id="btnRadar" class="btn btn-warning" style="width: auto; padding: 5px 12px; float: right;">🔍 刷新冲突探测</button>
+                <div style="clear:both;"></div>
+            </div>
+            <div id="outputArea"><div style="text-align: center; padding: 100px; color: #999;">导入 Excel 后，即可在此处排课</div></div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="fillModal" style="width: 360px;">
+    <h3 style="margin-top: 0; color: #1890ff;">📚 补齐自习与班会课</h3>
+    <p style="font-size: 11px; color: #666; margin-bottom:12px;">系统须保证每个班有 35 节课，请在此一键补齐。</p>
+    <div style="background: #fafafa; padding: 10px; border: 1px solid #eee; border-radius: 4px; margin-bottom: 8px;">
+        <label style="font-size: 13px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+            <input type="checkbox" id="cb_bh" checked onchange="document.getElementById('bh_options').style.display = this.checked ? 'block' : 'none'">
+            统一为每个班添加 1 节【班会】课
+        </label>
+        <div id="bh_options" style="margin-top: 7px; padding-left: 22px; font-size: 12px; color: #555;">
+            <div style="margin-bottom: 5px;">👨‍🏫 任课教师：<b>该班班主任</b></div>
+            <label style="display: flex; align-items: center; gap: 6px;">
+                <input type="checkbox" id="cb_bh_fix" checked> 强制固定时间：
+                <select id="sel_bh_day" class="form-control" style="width: 58px; padding: 3px;">
+                    <option value="0">周一</option><option value="1">周二</option><option value="2">周三</option><option value="3">周四</option><option value="4" selected>周五</option>
+                </select>
+                <select id="sel_bh_period" class="form-control" style="width: 68px; padding: 3px;">
+                    <option value="0">第1节</option><option value="1">第2节</option><option value="2">第3节</option><option value="3">第4节</option><option value="4">第5节</option><option value="5">第6节</option><option value="6" selected>第7节</option>
+                </select>
+            </label>
+        </div>
+    </div>
+    <div style="background: #fafafa; padding: 10px; border: 1px solid #eee; border-radius: 4px;">
+        <label style="font-size: 13px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+            <input type="checkbox" id="cb_zx" checked onchange="document.getElementById('zx_options').style.display = this.checked ? 'block' : 'none'">
+            用【自习】填满各班剩余空位
+        </label>
+        <div id="zx_options" style="margin-top: 7px; padding-left: 22px; font-size: 12px; color: #555;">
+            <div style="margin-bottom: 5px; color: #888;">自动填满 35 节课。👨‍🏫 教师：<b>(无)</b></div>
+            <label style="display: flex; align-items: center; gap: 6px;">
+                <input type="checkbox" id="cb_zx_fix"> 强制固定其中一节：
+                <select id="sel_zx_day" class="form-control" style="width: 58px; padding: 3px;">
+                    <option value="0">周一</option><option value="1">周二</option><option value="2">周三</option><option value="3">周四</option><option value="4">周五</option>
+                </select>
+                <select id="sel_zx_period" class="form-control" style="width: 68px; padding: 3px;">
+                    <option value="0">第1节</option><option value="1">第2节</option><option value="2">第3节</option><option value="3">第4节</option><option value="4">第5节</option><option value="5">第6节</option><option value="6" selected>第7节</option>
+                </select>
+            </label>
+        </div>
+    </div>
+    <button class="btn" style="margin-top: 12px;" onclick="saveFillSettings()">确认生成并允许排课</button>
+</div>
+
+<div class="modal-overlay" id="modalOverlay" onclick="closeModal()"></div>
+<div class="modal" id="editorModal">
+    <h3 id="modalTitle" style="margin-top: 0; color: #1890ff; font-size:15px;">修改课程</h3>
+    <p id="modalSubtitle" style="font-size: 11px; color: #666; margin-bottom:12px;"></p>
+    <div class="form-group"><label>选择科目：</label><select class="form-control" id="modalSubject"></select></div>
+    <div class="form-group"><label>选择任课教师(按Ctrl多选)：</label><select class="form-control" id="modalTeacher" multiple style="height: 90px;"></select></div>
+    <div style="display: flex; gap: 10px; margin-top: 12px;">
+        <button class="btn" onclick="saveCellEdit()">📌 保存 (手工固排)</button>
+        <button class="btn btn-danger" onclick="clearCell()">🗑️ 拔除此课</button>
+    </div>
+    <button class="btn btn-warning" onclick="initiateSwap()" style="margin-top: 8px;" id="swapBtn">🔄 与其他课交换</button>
+</div>
+
+<div class="modal" id="accountModal" style="width: 400px; max-width: 90%;">
+    <h3 style="margin-top: 0; color: #1890ff;">👥 注册账号赋权与管理</h3>
+    <div style="max-height: 280px; overflow-y: auto; margin-top:12px;">
+        <table id="accTable" style="width:100%; border-collapse: collapse; font-size:12px;">
+            <thead><tr style="background:#f5f5f5;"><th style="padding:7px;border:1px solid #ddd;">账号</th><th style="padding:7px;border:1px solid #ddd;">角色</th><th style="padding:7px;border:1px solid #ddd;">绑定身份</th></tr></thead>
+            <tbody id="accTableBody"></tbody>
+        </table>
+    </div>
+    <button class="btn" style="margin-top: 12px;" onclick="closeModal()">完成保存</button>
+</div>
+
+<div class="modal" id="swapConfirmModal" style="width: 380px;">
+    <h3 style="margin-top: 0; color: #faad14; font-size:15px;">🔄 确认交换课程</h3>
+    <div id="swapConfirmContent" style="font-size: 13px; line-height: 1.8; margin: 12px 0;"></div>
+    <div style="display: flex; gap: 10px;">
+        <button class="btn" style="background:#52c41a;" onclick="confirmSwap()">✅ 确认交换</button>
+        <button class="btn btn-danger" onclick="cancelClickSwap()">❌ 取消</button>
+    </div>
+</div>
+
+<!-- ===== 使用说明弹窗 ===== -->
+<div class="modal" id="manualModal" style="width: 800px; max-width: 96vw; height: 88vh; display: none; flex-direction: column;">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; flex-shrink:0;">
+        <h3 style="margin:0; color:#1890ff;">📖 系统使用说明</h3>
+        <div style="display:flex; gap:8px; align-items:center;">
+            <!-- 管理员上传区 -->
+            <span id="manualUploadZone" style="display:none;">
+                <label for="manualFileInput" style="cursor:pointer; background:#fff7e6; color:#fa8c16; border:1px solid #ffd591; padding:4px 10px; border-radius:4px; font-size:12px; white-space:nowrap;">📤 替换文档</label>
+                <input type="file" id="manualFileInput" accept=".docx" style="display:none;" onchange="uploadManual(this)">
+            </span>
+            <button onclick="downloadManual()" id="manualDownloadBtn"
+                style="background:#52c41a; color:#fff; border:none; padding:5px 14px; border-radius:4px; cursor:pointer; font-size:12px; white-space:nowrap;">
+                ⬇️ 下载文档
+            </button>
+            <button onclick="closeModal('manualModal')"
+                style="background:#f5f5f5; color:#333; border:1px solid #d9d9d9; padding:5px 14px; border-radius:4px; cursor:pointer; font-size:12px;">
+                关闭
+            </button>
+        </div>
+    </div>
+
+    <!-- 预览内容区 -->
+    <div id="manualPreviewBody" style="flex:1; overflow-y:auto; border:1px solid #f0f0f0; border-radius:6px; background:#fafafa; padding:12px;">
+        <div id="manualLoadingTip" style="text-align:center; padding:40px; color:#1890ff; font-size:13px;">⏳ 加载中…</div>
+        <div id="manualNoFile" style="display:none; flex-direction:column; align-items:center; justify-content:center; height:200px; color:#999; gap:8px;">
+            <div style="font-size:40px;">📄</div>
+            <div>暂无使用说明文档</div>
+            <div id="manualUploadHint" style="display:none; font-size:12px; color:#fa8c16;">管理员可点右上角「替换文档」上传 .docx 文件</div>
+        </div>
+        <div id="manualDocxContainer"></div>
+    </div>
+</div>
+
+<div class="modal" id="versionModal" style="width: 620px; max-width: 95vw; max-height: 85vh; display: none; flex-direction: column;">
+    <h3 style="margin-top: 0; color: #1890ff; flex-shrink: 0;">📋 课表版本管理</h3>
+
+    <div style="background: #f0f9ff; border: 1px solid #bae7ff; border-radius: 6px; padding: 14px; margin-bottom: 16px; flex-shrink: 0;">
+        <div style="font-size: 12px; color: #595959; margin-bottom: 10px; line-height: 1.5;">每次重新打开页面为<strong>空白工作台</strong>（不会自动恢复上次编辑）；需在此<strong>回滚已保存的版本</strong>才能载入历史课表与规则。</div>
+        <div style="font-weight: bold; color: #096dd9; margin-bottom: 10px; font-size: 13px;">💾 保存当前课表为新版本</div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <input type="text" id="versionNameInput" placeholder="版本名称（必填，如：期末终版）"
+                style="flex: 1; min-width: 160px; padding: 6px 10px; border: 1px solid #91d5ff; border-radius: 4px; font-size: 13px;">
+            <input type="text" id="versionDescInput" placeholder="备注（选填）"
+                style="flex: 1; min-width: 140px; padding: 6px 10px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 13px;">
+            <button class="btn" style="width:auto; padding: 6px 16px; background: #1890ff; font-size: 13px;" onclick="saveVersion()">
+                ✅ 确认保存
+            </button>
+        </div>
+    </div>
+
+    <div style="font-weight: bold; color: #333; margin-bottom: 8px; font-size: 13px; flex-shrink: 0;">
+        🗂 历史版本 <span id="versionCountBadge" style="color: #999; font-weight: normal;"></span>
+        <button onclick="loadVersionList()" style="float:right; background:none; border:none; cursor:pointer; color:#1890ff; font-size:12px;">🔄 刷新</button>
+    </div>
+    <div id="versionListArea" style="flex: 1; overflow-y: auto; border: 1px solid #f0f0f0; border-radius: 6px;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+            <thead style="background: #fafafa; position: sticky; top: 0; z-index: 1;">
+                <tr>
+                    <th style="padding: 8px 10px; text-align:left; border-bottom: 1px solid #eee; font-weight: 600;">版本名称</th>
+                    <th style="padding: 8px 6px; text-align:left; border-bottom: 1px solid #eee; font-weight: 600; color: #666;">备注</th>
+                    <th style="padding: 8px 6px; text-align:left; border-bottom: 1px solid #eee; font-weight: 600; color: #666;">保存时间</th>
+                    <th style="padding: 8px 6px; text-align:left; border-bottom: 1px solid #eee; font-weight: 600; color: #666;">操作者</th>
+                    <th style="padding: 8px 6px; text-align:center; border-bottom: 1px solid #eee; font-weight: 600;">操作</th>
+                </tr>
+            </thead>
+            <tbody id="versionTableBody">
+                <tr><td colspan="5" style="text-align:center; padding: 30px; color: #999;">加载中...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div style="margin-top: 14px; text-align: right; flex-shrink: 0;">
+        <button class="btn" style="width:auto; padding: 6px 20px; background:#f5f5f5; color:#333; border: 1px solid #d9d9d9;" onclick="closeModal('versionModal')">关闭</button>
+    </div>
+</div>
+
+<script>
+    // 【新增】baselineGrid 用于记录当前所在版本（或上次整体导入的）快照，从而对比出手动调整过的差异
+    let rawTasks = [], classList = [], teacherList = [], subjectList = [], bzrList = [], finalGrid = {}, baselineGrid = {};
+    /** 最近一次「版本管理 → 保存版本」成功时的课表快照；仅导出变更时优先相对此快照对比（未保存过则相对 baselineGrid） */
+    let versionBaselineGrid = null;
+    let userRules = []; let ruleIdCounter = 1; let currentUser = null;
+    function stripObsoleteRules(rules) {
+        return (rules || []).filter(r => r && r.category !== 'tracked_class');
+    }
+    let bzrMap = {}; window.originalRawTasks = [];
+    let selectedTeacherForView = null;
+    let lockedSubjects = new Set();
+    let clickSelectedCell = null;
+    let swapTargetCell = null;
+    let recentlySwappedCells = [];
+    /** 班级视图「科目筛选」锁定：该科目所有格子不可拖拽、不可删除，左侧重置也不清空 */
+    let subjectGridLockSet = new Set();
+    let classViewSubjectFilter = '';
+    /** 班级视图：在已选科目存在场地规则时，按场地编号 1～5 进一步筛选（空字符串=全部场地） */
+    let classViewVenueFilter = '';
+    /** 班级视图：年级筛选（空字符串=全部年级） */
+    let classViewGradeFilter = '';
+
+    /** 从班级名称中提取年级前缀，如 "初一1班"→"初一"，"高二3班"→"高二"，"一年级1班"→"一年级" */
+    function extractGrade(className) {
+        if (!className) return '';
+        const m = className.match(/^(初[一二三]|高[一二三]|[一二三四五六七八九]年级|\d+年级)/);
+        return m ? m[1] : '';
+    }
+
+    /** 从当前 classList 中提取所有不同的年级，按自然顺序排列 */
+    function getGradeList() {
+        const grades = new Set();
+        classList.forEach(c => { const g = extractGrade(c); if (g) grades.add(g); });
+        const order = ['一年级','二年级','三年级','四年级','五年级','六年级',
+                       '七年级','八年级','九年级','初一','初二','初三','高一','高二','高三'];
+        return Array.from(grades).sort((a, b) => {
+            const ia = order.indexOf(a), ib = order.indexOf(b);
+            if (ia !== -1 && ib !== -1) return ia - ib;
+            const na = a.match(/^(\d+)年级$/), nb = b.match(/^(\d+)年级$/);
+            if (na && nb) return parseInt(na[1]) - parseInt(nb[1]);
+            if (ia !== -1) return -1; if (ib !== -1) return 1;
+            return a.localeCompare(b, 'zh-CN');
+        });
+    }
+
+    /** 判断某个班级是否属于当前年级筛选 */
+    function classMatchesGradeFilter(className) {
+        if (!classViewGradeFilter) return true;
+        return extractGrade(className) === classViewGradeFilter;
+    }
+
+    /** 刷新导出面板中的年级下拉选项 */
+    function refreshExportGradeFilter() {
+        const row = document.getElementById('exportGradeFilterRow');
+        const sel = document.getElementById('exportGradeFilter');
+        if (!row || !sel) return;
+        const grades = getGradeList();
+        if (grades.length > 1) {
+            row.style.display = 'flex';
+            sel.innerHTML = '<option value="">全部年级</option>' + grades.map(g => `<option value="${g}">${g}</option>`).join('');
+        } else {
+            row.style.display = 'none';
+        }
+    }
+
+    function subjectMatchesVenueSubjects(cellSubject, ruleSubjects) {
+        if (!cellSubject || !ruleSubjects || !ruleSubjects.length) return false;
+        if (ruleSubjects.includes(cellSubject)) return true;
+        const aliases = [
+            ['道德与法治', '政治', '道法'],
+            ['心理健康', '健康', '心理'],
+            ['信息技术', '信息', '微机'],
+        ];
+        for (const g of aliases) {
+            if (g.includes(cellSubject)) return ruleSubjects.some(s => g.includes(s));
+        }
+        return false;
+    }
+
+    function getVenuesForClassSubject(className, subject) {
+        const out = [];
+        if (!subject) return out;
+        for (const r of userRules || []) {
+            if (r.category !== 'concurrent') continue;
+            const d = r.data;
+            if (!d || d.mode !== 'venue') continue;
+            const cl = d.classes || [];
+            if (!cl.includes(className)) continue;
+            if (!subjectMatchesVenueSubjects(subject, d.subjects || [])) continue;
+            const v = parseInt(d.venue, 10);
+            if (v >= 1 && v <= 5 && !out.includes(v)) out.push(v);
+        }
+        return out.sort((a, b) => a - b);
+    }
+
+    function getVenueOptionsForSubjectFilter(subj) {
+        if (!subj) return [];
+        const set = new Set();
+        for (const c of classList || []) {
+            getVenuesForClassSubject(c, subj).forEach(v => set.add(v));
+        }
+        return Array.from(set).sort((a, b) => a - b);
+    }
+
+    /** 某格是否属于「当前筛选科目 + 场地」规则下的课（用于场地视图汇总） */
+    function cellBelongsToVenueSubjectFilter(c, d, p, subjectFilter, venueNum, grid) {
+        const g = grid || finalGrid;
+        const cell = g[c]?.[d]?.[p];
+        if (!cell || !subjectFilter) return false;
+        const v = parseInt(venueNum, 10);
+        if (v < 1 || v > 5) return false;
+        if (!subjectMatchesVenueSubjects(cell.subject, [subjectFilter])) return false;
+        const venues = getVenuesForClassSubject(c, cell.subject);
+        return venues.length > 0 && venues.includes(v);
+    }
+
+    function cellSubjectGridLocked(c, d, p) {
+        const cell = finalGrid[c]?.[d]?.[p];
+        return !!(cell && subjectGridLockSet.has(cell.subject));
+    }
+    function subjectGridLockedByName(subj) {
+        return !!(subj && subjectGridLockSet.has(subj));
+    }
+    function escAttr(s) {
+        if (s == null) return '';
+        return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    window.syncClassViewSubjectLockBtn = function() {
+        const sel = document.getElementById('classViewSubjectFilter');
+        const btn = document.getElementById('btnClassViewSubjectLock');
+        if (!btn) return;
+        const sub = sel ? sel.value : '';
+        if (!sub) {
+            btn.disabled = true;
+            btn.textContent = '🔒 锁定科目';
+            btn.style.background = '';
+            return;
+        }
+        btn.disabled = false;
+        const locked = subjectGridLockSet.has(sub);
+        btn.textContent = locked ? '🔓 解锁' : '🔒 锁定';
+        btn.style.background = locked ? '#1890ff' : '';
+    };
+
+    window.toggleClassViewSubjectLock = function() {
+        const sel = document.getElementById('classViewSubjectFilter');
+        if (!sel || !sel.value) return alert('请先在「科目」下拉框中选择一个科目');
+        const sub = sel.value;
+        if (subjectGridLockSet.has(sub)) subjectGridLockSet.delete(sub);
+        else subjectGridLockSet.add(sub);
+        window.syncClassViewSubjectLockBtn();
+        saveGlobalState();
+        renderDualView();
+    };
+    
+    const DAYS = ['周一', '周二', '周三', '周四', '周五'];
+    const PERIODS = ['第1节','第2节','第3节','第4节','第5节(下午1)','第6节(下午2)','第7节(下午3)'];
+
+    /** 教务每次打开页面：空白工作台（不从本地/服务器自动恢复上次编辑；请用「版本管理」回滚已保存版本） */
+    function resetAdminWorkspaceEmpty() {
+        rawTasks = []; classList = []; teacherList = []; subjectList = []; bzrList = [];
+        finalGrid = {}; baselineGrid = {}; userRules = []; ruleIdCounter = 1;
+        versionBaselineGrid = null;
+        bzrMap = {}; window.originalRawTasks = [];
+        lockedSubjects = new Set();
+        subjectGridLockSet = new Set();
+        classViewSubjectFilter = '';
+        classViewVenueFilter = '';
+        classViewGradeFilter = '';
+        clickSelectedCell = null; swapTargetCell = null; recentlySwappedCells = [];
+        const ds = document.getElementById('dataStat');
+        if (ds) ds.innerHTML = '等待导入...';
+        const fn = document.getElementById('fileName');
+        if (fn) fn.innerHTML = '📁 导入人事 Excel';
+        document.getElementById('fillSettingsBlock').style.display = 'none';
+        document.getElementById('stepSchedulerBlock').style.display = 'none';
+        document.getElementById('resetBtn').disabled = true;
+        const bf = document.getElementById('btnFill');
+        if (bf) { bf.innerText = '📚 设置自习与班会'; bf.style.background = '#faad14'; }
+        setSchedulerButtonUnlocked(false);
+        const h = document.getElementById('mainSchedulerHint');
+        if (h) {
+            h.style.color = '#fa8c16';
+            h.innerHTML = '⚠️ 建议先完成「📚 设置自习与班会」并保存；未完成时点「自动排课」也会<strong>直接请求</strong> <code>/api/schedule/run</code>（仅当未检测到自习/班会时会再确认一次）。';
+        }
+        const noData = document.getElementById('noDataAlert');
+        if (noData) noData.style.display = 'block';
+        const dyn = document.getElementById('dynamicFormArea');
+        if (dyn) dyn.style.display = 'none';
+        const addBtn = document.getElementById('addRuleBtn');
+        if (addBtn) addBtn.disabled = true;
+        const arl = document.getElementById('activeRuleList');
+        if (arl) arl.innerHTML = '<div style="color:#999; text-align:center; padding: 16px;">暂无自定义规则</div>';
+        const out = document.getElementById('outputArea');
+        if (out) out.innerHTML = '<div style="text-align: center; padding: 100px; color: #999;">导入 Excel 后，即可在此处排课</div>';
+        const vt = document.getElementById('viewTabs');
+        if (vt) vt.style.display = 'none';
+        const er = document.getElementById('errorReport');
+        if (er) er.style.display = 'none';
+        const logArea = document.getElementById('logArea');
+        if (logArea) {
+            logArea.style.display = 'block';
+            logArea.innerHTML = '&gt; 排课日志：优先排课、自动排课、分步科目等运行后将显示在此。';
+        }
+        updateStepStatuses();
+    }
+
+    /** 从已加载的 state 刷新教务侧 UI（规则/补齐/弹窗选项等）；教师账号不执行内部逻辑 */
+    function refreshAdminUiAfterDataLoad(dataStatHint) {
+        if (!currentUser || teacherList.length === 0) return;
+        const hint = dataStatHint || '已从云端拉取数据';
+        document.getElementById('modalSubject').innerHTML = `<option value="">-- 空闲 --</option>` + subjectList.map(x => `<option value="${x}">${x}</option>`).join('');
+        document.getElementById('modalTeacher').innerHTML = `<option value="(无)">(无)</option>` + teacherList.map(x => `<option value="${x}">${x}</option>`).join('');
+        renderRuleForm(); renderActiveRules();
+        populatePrioritySubjectSelector();
+        document.getElementById('dataStat').innerHTML = `<span style="color:#52c41a">${hint}</span> 共 ${classList.length}班, ${teacherList.length}师`;
+        let hasZiXi = rawTasks.some(t => t.subject === '自习' || t.subject === '班会');
+        document.getElementById('fillSettingsBlock').style.display = 'block';
+        document.getElementById('stepSchedulerBlock').style.display = 'block';
+        if (hasZiXi) {
+            document.getElementById('btnFill').innerText = '✅ 自习/班会已补齐 (点击修改)';
+            document.getElementById('btnFill').style.background = '#52c41a';
+            setSchedulerButtonUnlocked(true);
+            const mh = document.getElementById('mainSchedulerHint');
+            if (mh) { mh.style.color = '#52c41a'; mh.innerHTML = '✅ 已具备自习/班会任务，可点击「自动排课」调用服务端主引擎（请求 <code>/api/schedule/run</code>）。'; }
+        } else {
+            setSchedulerButtonUnlocked(false);
+            const mh = document.getElementById('mainSchedulerHint');
+            if (mh) { mh.style.color = '#fa8c16'; mh.innerHTML = '⚠️ 与步骤1～3不同：须先点左侧黄色「📚 设置自习与班会」并在弹窗里<strong>保存</strong>后，「自动排课」才会启用。'; }
+        }
+        document.getElementById('resetBtn').disabled = false;
+        updateStepStatuses();
+        refreshExportGradeFilter();
+    }
+
+    function isAlias(s1, s2) {
+        if (s1 === s2) return true;
+        const aliases = [ ["道德与法治", "政治", "道法"], ["心理健康", "健康", "心理"], ["信息技术", "信息", "微机"] ];
+        for (let a of aliases) { if (a.includes(s1) && a.includes(s2)) return true; }
+        return false;
+    }
+
+    /** 站点在子目录时在此行之前设置：window.PAIKE_API_BASE = '/子目录名'; */
+    function apiUrl(path) {
+        const base = (typeof window !== 'undefined' && window.PAIKE_API_BASE != null)
+            ? String(window.PAIKE_API_BASE).replace(/\/$/, '') : '';
+        const p = path.startsWith('/') ? path : '/' + path;
+        return base + p;
+    }
+
+    async function apiFetchJson(path, options = {}) {
+        // 自动携带当前登录用户名，供后端按用户存档和记录日志
+        const headers = Object.assign({}, options.headers || {});
+        if (currentUser?.username) headers['X-Username'] = currentUser.username;
+        const r = await fetch(apiUrl(path), Object.assign({}, options, { headers }));
+        const text = await r.text();
+        let data = null;
+        if (text) {
+            try {
+                data = JSON.parse(text);
+            } catch (_) {
+                const snippet = text.slice(0, 200).replace(/\s+/g, ' ');
+                let hint = '';
+                if (r.status === 502 || r.status === 504) {
+                    hint = '【502/504】优先检查反代及超时设置。';
+                } else if (text.trim().startsWith('<')) {
+                    hint = '常见原因：Web 服务器未把 /api 反向代理。';
+                }
+                throw new Error(`服务端返回的不是 JSON（HTTP ${r.status}）。${hint} 响应开头: ${snippet}`);
+            }
+        }
+        if (!r.ok) {
+            const msg = (data && (data.message || data.error || data.msg)) || `HTTP ${r.status}`;
+            throw new Error(msg);
+        }
+        return data;
+    }
+
+    window.toggleChecks = function(name, check) { document.querySelectorAll(`input[name="${name}"]`).forEach(cb => cb.checked = check); };
+
+    // 【新增】保存课表 Baseline 状态的函数
+    function snapshotBaseline() {
+        baselineGrid = JSON.parse(JSON.stringify(finalGrid));
+        saveGlobalState();
+    }
+
+    // ===== 折叠功能 =====
+    function toggleCollapse(bodyId, iconId) {
+        const body = document.getElementById(bodyId);
+        const icon = document.getElementById(iconId);
+        body.classList.toggle('collapsed');
+        icon.classList.toggle('collapsed');
+        const panel = body.closest('.panel');
+        if (panel) {
+            panel.style.paddingBottom = body.classList.contains('collapsed') ? '4px' : '';
+        }
+    }
+
+    function toggleLeftPanels() {
+        const wrapper = document.getElementById('leftPanelsWrapper');
+        const tab = document.getElementById('leftToggleTab');
+        const isExpanded = wrapper.classList.contains('expanded');
+        wrapper.style.transition = ''; 
+        if (isExpanded) {
+            wrapper.classList.remove('expanded');
+            wrapper.classList.add('h-collapsed');
+            tab.classList.add('is-collapsed');
+            wrapper.style.width = ''; 
+        } else {
+            wrapper.classList.remove('h-collapsed');
+            wrapper.classList.add('expanded');
+            tab.classList.remove('is-collapsed');
+            wrapper.style.width = ''; 
+        }
+    }
+
+    function toggleAuth(mode) {
+        document.getElementById('loginBox').style.display = mode === 'login' ? 'block' : 'none';
+        document.getElementById('regBox').style.display = mode === 'reg' ? 'block' : 'none';
+    }
+
+    function initDividers() {
+        const innerDiv = document.getElementById('vDividerInner');
+        const sidePanel = document.querySelector('.side-panel');
+        const middlePanel = document.querySelector('.middle-panel');
+        if (innerDiv && sidePanel && middlePanel) {
+            innerDiv.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                innerDiv.classList.add('dragging');
+                const leftInner = document.getElementById('leftInner');
+                const startX = e.clientX;
+                const startW = sidePanel.offsetWidth;
+                function onMove(ev) {
+                    let newW = startW + (ev.clientX - startX);
+                    newW = Math.max(160, Math.min(newW, leftInner.offsetWidth - 200));
+                    sidePanel.style.width = newW + 'px';
+                    sidePanel.style.flexShrink = '0';
+                }
+                function onUp() {
+                    innerDiv.classList.remove('dragging');
+                    document.removeEventListener('mousemove', onMove);
+                    document.removeEventListener('mouseup', onUp);
+                }
+                document.addEventListener('mousemove', onMove);
+                document.addEventListener('mouseup', onUp);
+            });
+        }
+
+        const mainDiv = document.getElementById('vDividerMain');
+        const leftWrapper = document.getElementById('leftPanelsWrapper');
+        const mainPanel = document.getElementById('mainPanel');
+        if (mainDiv && leftWrapper && mainPanel) {
+            mainDiv.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                mainDiv.classList.add('dragging');
+                const container = document.getElementById('appContainer');
+                const startX = e.clientX;
+                const startLeftW = leftWrapper.offsetWidth;
+                function onMove(ev) {
+                    let newW = startLeftW + (ev.clientX - startX);
+                    newW = Math.max(200, Math.min(newW, container.offsetWidth - 400));
+                    leftWrapper.style.width = newW + 'px';
+                    leftWrapper.style.transition = 'none';
+                    leftWrapper.classList.remove('h-collapsed');
+                    leftWrapper.classList.add('expanded');
+                    document.getElementById('leftToggleTab').classList.remove('is-collapsed');
+                }
+                function onUp() {
+                    mainDiv.classList.remove('dragging');
+                    document.removeEventListener('mousemove', onMove);
+                    document.removeEventListener('mouseup', onUp);
+                }
+                document.addEventListener('mousemove', onMove);
+                document.addEventListener('mouseup', onUp);
+            });
+        }
+    }
+
+    function bindDualViewDivider() {
+        const dualDiv = document.getElementById('dualDivider');
+        const leftPane = document.getElementById('viewPaneLeft');
+        const rightPane = document.getElementById('viewPaneRight');
+        if (!dualDiv || !leftPane || !rightPane) return;
+        dualDiv.addEventListener('mousedown', function(e) {
+            e.preventDefault();
+            dualDiv.classList.add('dragging');
+            const container = dualDiv.parentElement;
+            const startX = e.clientX;
+            const startLeftW = leftPane.offsetWidth;
+            function onMove(ev) {
+                let newW = startLeftW + (ev.clientX - startX);
+                const totalW = container.offsetWidth - 6;
+                newW = Math.max(200, Math.min(newW, totalW - 220));
+                leftPane.style.flex = 'none';
+                leftPane.style.width = newW + 'px';
+            }
+            function onUp() {
+                dualDiv.classList.remove('dragging');
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('mouseup', onUp);
+            }
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', onUp);
+        });
+    }
+
+    async function login() {
+        const u = document.getElementById('l_user').value.trim(), p = document.getElementById('l_pass').value.trim();
+        if (!u || !p) return alert('请输入用户名和密码');
+        try {
+            const res = await apiFetchJson('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p }) });
+            if (res.success) { currentUser = res.user; localStorage.setItem('lastPaikeUser', JSON.stringify(currentUser)); initApp(); }
+            else { alert(res.message); }
+        } catch (e) {
+            alert("连接服务器失败，请检查后端是否运行。");
+        }
+    }
+
+    async function register() {
+        const u = document.getElementById('r_user').value.trim();
+        const p = document.getElementById('r_pass').value.trim();
+        const invite = document.getElementById('r_invite').value.trim();
+        if(!u || !p) return alert('请完整填写用户名和密码');
+        try {
+            const res = await apiFetchJson('/api/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: u, password: p, inviteCode: invite })
+            });
+            if (res.success) {
+                alert(res.message || '注册成功，请登录');
+                document.getElementById('r_invite').value = '';
+                toggleAuth('login');
+            } else {
+                alert(res.message);
+            }
+        } catch (e) { alert("注册失败：" + (e.message || '网络错误')); }
+    }
+
+    function logout() {
+        currentUser = null; localStorage.removeItem('lastPaikeUser');
+        document.getElementById('appScreen').style.display = 'none'; document.getElementById('authScreen').style.display = 'flex';
+    }
+
+    async function initApp() {
+        document.getElementById('authScreen').style.display = 'none'; document.getElementById('appScreen').style.display = 'block';
+        document.getElementById('navUserInfo').innerText = `账号: ${currentUser.username} [${currentUser.role === 'admin'?'教务管理':currentUser.bound_teacher||'未绑定'}]`;
+        await loadGlobalState();
+        initDividers();
+        
+        const isAdmin = currentUser.role === 'admin';
+        // 账号管理、版本管理仅 admin 可见
+        document.getElementById('btnManageAcc').style.display = isAdmin ? 'inline-block' : 'none';
+        document.getElementById('btnVersionMgr').style.display = isAdmin ? 'inline-block' : 'none';
+        // 排课功能：所有登录用户均可使用
+        document.getElementById('pnlData').style.display = 'flex';
+        document.getElementById('pnlRule').style.display = 'flex';
+        document.getElementById('leftPanelsWrapper').style.display = 'flex';
+        document.getElementById('leftToggleTab').style.display = 'flex';
+        document.getElementById('btnRadar').style.display = 'block';
+        document.getElementById('adminToolbar').style.display = 'flex';
+        document.getElementById('teacherWelcome').style.display = 'none';
+        if (Object.keys(finalGrid).length > 0) {
+            document.getElementById('viewTabs').style.display = 'block';
+            renderDualView();
+        }
+    }
+
+    async function openAccountManager() {
+        if(teacherList.length === 0) return alert("请先导入 Excel 以解锁名单！");
+        let users = [];
+        try {
+            const res = await apiFetchJson('/api/users');
+            users = res.users || [];
+        } catch(e) { users = [{ username: 'admin', role: 'admin' }]; }
+        const tbody = document.getElementById('accTableBody'); tbody.innerHTML = '';
+        users.forEach(u => {
+            if(u.role === 'admin') { tbody.innerHTML += `<tr><td style="padding:5px;border:1px solid #ddd;">${u.username}</td><td style="padding:5px;border:1px solid #ddd;">管理员</td><td style="padding:5px;border:1px solid #ddd;">-</td></tr>`; } 
+            else {
+                let sel = `<select class="form-control" style="padding:3px;font-size:12px;" onchange="bindUserTeacher('${u.username}', this.value)"><option value="">-未绑定-</option>` + teacherList.map(t => `<option value="${t}" ${u.bound_teacher===t?'selected':''}>${t}</option>`).join('') + `</select>`;
+                tbody.innerHTML += `<tr><td style="padding:5px;border:1px solid #ddd;">${u.username}</td><td style="padding:5px;border:1px solid #ddd;">教师</td><td style="padding:5px;border:1px solid #ddd;">${sel}</td></tr>`;
+            }
+        });
+        document.getElementById('modalOverlay').style.display = 'block'; document.getElementById('accountModal').style.display = 'block';
+    }
+
+    async function bindUserTeacher(u, t) { try { await fetch(apiUrl('/api/bind_user'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, bound_teacher: t }) }); } catch(e){} }
+
+    async function saveGlobalState() {
+        if (!currentUser) return;
+        const stateObj = {
+            finalGrid, baselineGrid, versionBaselineGrid, classList, teacherList, subjectList, bzrList, rawTasks, userRules, bzrMap,
+            originalRawTasks: window.originalRawTasks, lockedSubjects: Array.from(lockedSubjects),
+            subjectGridLocks: Array.from(subjectGridLockSet), classViewSubjectFilter: classViewSubjectFilter || '',
+            classViewVenueFilter: classViewVenueFilter || '', classViewGradeFilter: classViewGradeFilter || ''
+        };
+        const headers = { 'Content-Type': 'application/json' };
+        if (currentUser.username) headers['X-Username'] = currentUser.username;
+        try {
+            await fetch(apiUrl('/api/save_state'), { method: 'POST', headers, body: JSON.stringify({ state: stateObj }) });
+        } catch(e) {
+            // 降级到按用户隔离的 localStorage
+            try { localStorage.setItem('paike_state_' + (currentUser.username || 'unknown'), JSON.stringify(stateObj)); } catch(e2){}
+        }
+    }
+    
+    async function loadGlobalState() {
+        if (!currentUser) return;
+        let s = null;
+        try {
+            const res = await apiFetchJson('/api/load_state');
+            if (res.success && res.state) s = res.state;
+        } catch (e) {
+            // 降级到按用户隔离的 localStorage
+            try {
+                const local = localStorage.getItem('paike_state_' + (currentUser.username || 'unknown'));
+                if (local) s = JSON.parse(local);
+            } catch (e2) {}
+        }
+        if (s) {
+            finalGrid = s.finalGrid || {}; classList = s.classList || []; teacherList = s.teacherList || []; subjectList = s.subjectList || []; bzrList = s.bzrList || []; rawTasks = s.rawTasks || []; userRules = stripObsoleteRules(s.userRules || []);
+            bzrMap = s.bzrMap || {}; window.originalRawTasks = s.originalRawTasks || [];
+            lockedSubjects = new Set(s.lockedSubjects || []);
+            subjectGridLockSet = new Set(s.subjectGridLocks || []);
+            classViewSubjectFilter = s.classViewSubjectFilter || '';
+            classViewVenueFilter = s.classViewVenueFilter || '';
+            classViewGradeFilter = s.classViewGradeFilter || '';
+            if (!classViewSubjectFilter) classViewVenueFilter = '';
+            baselineGrid = s.baselineGrid || {};
+            versionBaselineGrid = s.versionBaselineGrid != null ? s.versionBaselineGrid : null;
+            if (Object.keys(baselineGrid).length === 0 && Object.keys(finalGrid).length > 0) {
+                snapshotBaseline();
+            }
+            refreshAdminUiAfterDataLoad();
+        } else {
+            resetAdminWorkspaceEmpty();
+        }
+    }
+
+    // 【新增】确认/清除当前冲突标红状态
+    window.acknowledgeConflicts = function() {
+        if (!confirm("确定要忽略当前所有的冲突标红吗？\n(忽略后颜色恢复正常，直到下次点击「刷新冲突探测」才会重新标红)")) return;
+        for (let c in finalGrid) {
+            for (let d = 0; d < 5; d++) {
+                for (let p = 0; p < 7; p++) {
+                    if (finalGrid[c]?.[d]?.[p]) {
+                        finalGrid[c][d][p].conflicts = [];
+                    }
+                }
+            }
+        }
+        document.getElementById('errorReport').style.display = 'none';
+        saveGlobalState();
+        renderDualView();
+    };
+
+    /** 优先排课：锁定按钮仅反映「当前下拉选中的科目」是否已锁定；切换科目后自动变回锁定/解锁对应状态 */
+    function syncPriorityLockButtonUI() {
+        const prioritySel = document.getElementById('prioritySubjectSel');
+        const lockBtn = document.getElementById('btnLockPrioritySubj');
+        if (!lockBtn || !prioritySel) return;
+        const selSubj = (prioritySel.value || '').trim();
+        if (!selSubj) {
+            lockBtn.textContent = '🔒 锁定';
+            lockBtn.style.background = '';
+            return;
+        }
+        let locked = lockedSubjects.has(selSubj);
+        if (!locked && subjectList && subjectList.length) {
+            const matched = subjectList.find(s => s === selSubj || s.includes(selSubj) || selSubj.includes(s));
+            if (matched) locked = lockedSubjects.has(matched);
+        }
+        lockBtn.textContent = locked ? '🔓 解锁' : '🔒 锁定';
+        lockBtn.style.background = locked ? '#1890ff' : '';
+    }
+
+    function updateStepStatuses() {
+        // Update priority subject card status
+        const prioritySel = document.getElementById('prioritySubjectSel');
+        const priorityStatusEl = document.getElementById('stepPrioritySubj_status');
+        if (prioritySel && priorityStatusEl) {
+            const selSubj = prioritySel.value;
+            let subjLocked = selSubj && lockedSubjects.has(selSubj);
+            if (selSubj && !subjLocked && subjectList && subjectList.length) {
+                const matched = subjectList.find(s => s === selSubj || s.includes(selSubj) || selSubj.includes(s));
+                if (matched) subjLocked = lockedSubjects.has(matched);
+            }
+            if (selSubj && subjLocked) {
+                priorityStatusEl.className = 'step-status locked'; priorityStatusEl.innerText = '已锁定 🔒';
+            } else if (selSubj) {
+                let hasScheduled = false;
+                for (let c in finalGrid) {
+                    for (let d = 0; d < 5; d++) for (let p = 0; p < 7; p++) {
+                        if (finalGrid[c]?.[d]?.[p]?.subject === selSubj) { hasScheduled = true; break; }
+                    }
+                    if (hasScheduled) break;
+                }
+                if (hasScheduled) { priorityStatusEl.className = 'step-status done'; priorityStatusEl.innerText = '已排(未锁定)'; }
+                else { priorityStatusEl.className = 'step-status pending'; priorityStatusEl.innerText = '待排'; }
+            } else {
+                priorityStatusEl.className = 'step-status pending'; priorityStatusEl.innerText = '未选科目';
+            }
+        }
+        syncPriorityLockButtonUI();
+        // Legacy lock button sync for subjects still potentially used
+        ['体育', '音乐', '信息'].forEach(s => _syncLockBtnUI(s, lockedSubjects.has(s)));
+    }
+
+    function openFillModal() {
+        document.getElementById('modalOverlay').style.display = 'block';
+        document.getElementById('fillModal').style.display = 'block';
+    }
+
+    function saveFillSettings() {
+        rawTasks = JSON.parse(JSON.stringify(window.originalRawTasks)); 
+        userRules = userRules.filter(r => !r.isAutoGenerated); 
+
+        const addBh = document.getElementById('cb_bh').checked;
+        const fixBh = document.getElementById('cb_bh_fix').checked;
+        const bhDay = parseInt(document.getElementById('sel_bh_day').value);
+        const bhPeriod = parseInt(document.getElementById('sel_bh_period').value);
+        const addZx = document.getElementById('cb_zx').checked;
+        const fixZx = document.getElementById('cb_zx_fix').checked;
+        const zxDay = parseInt(document.getElementById('sel_zx_day').value);
+        const zxPeriod = parseInt(document.getElementById('sel_zx_period').value);
+
+        if (addBh) {
+            if(!subjectList.includes('班会')) subjectList.push('班会');
+            classList.forEach(c => {
+                let t = bzrMap[c] || '(无)';
+                rawTasks.push({ className: [c], subject: '班会', teachers: [t], periods: 1 });
+                
+                // 【新增逻辑】：如果勾选了固定时间，直接强行写入课表并打上图钉(isManual: true)
+                if (fixBh) {
+                    if (!finalGrid[c]) finalGrid[c] = Array.from({length:5}, ()=>Array(7).fill(null));
+                    finalGrid[c][bhDay][bhPeriod] = { 
+                        subject: '班会', teachers: [t], duration: 1, conflicts: [], isManual: true 
+                    };
+                }
+            });
+            if (fixBh) {
+                userRules.push({ id: ruleIdCounter++, category: 'fixed', isAutoGenerated: true,
+                    desc: `📌 [自动] 班会固定在${DAYS[bhDay]}第${bhPeriod+1}节`,
+                    data: { subject: '班会', day: bhDay, period: bhPeriod, priority: 5 } }); 
+            }
+        }
+        
+        if (addZx) {
+            if(!subjectList.includes('自习')) subjectList.push('自习');
+            classList.forEach(c => {
+                let currentPeriods = rawTasks.filter(t => t.className.includes(c)).reduce((sum, t) => sum + t.periods, 0);
+                let rem = 35 - currentPeriods;
+                if (rem > 0) rawTasks.push({ className: [c], subject: '自习', teachers: ['(无)'], periods: rem });
+                
+                // 【新增逻辑】：如果勾选了固定时间，直接强行写入课表并打上图钉
+                if (fixZx && rem > 0) {
+                    if (!finalGrid[c]) finalGrid[c] = Array.from({length:5}, ()=>Array(7).fill(null));
+                    finalGrid[c][zxDay][zxPeriod] = { 
+                        subject: '自习', teachers: ['(无)'], duration: 1, conflicts: [], isManual: true 
+                    };
+                }
+            });
+            if (fixZx) {
+                userRules.push({ id: ruleIdCounter++, category: 'fixed', isAutoGenerated: true,
+                    desc: `📌 [自动] 自习固定(一节)在${DAYS[zxDay]}第${zxPeriod+1}节`,
+                    data: { subject: '自习', day: zxDay, period: zxPeriod, priority: 5 } }); 
+            }
+        }
+
+        document.getElementById('modalSubject').innerHTML = `<option value="">-- 空闲 --</option>` + subjectList.map(x => `<option value="${x}">${x}</option>`).join('');
+        renderRuleForm(); 
+        renderActiveRules(); 
+        
+        saveGlobalState();
+        // 【新增逻辑】：立即刷新课表双视图，让你在点完确定后马上能看到格子里的课
+        renderDualView(); 
+
+        document.getElementById('fillModal').style.display = 'none'; 
+        document.getElementById('modalOverlay').style.display = 'none';
+        document.getElementById('btnFill').innerText = '✅ 自习/班会已补齐 (点击修改)';
+        document.getElementById('btnFill').style.background = '#52c41a';
+        setSchedulerButtonUnlocked(true);
+        const h1 = document.getElementById('mainSchedulerHint');
+        if (h1) { h1.style.color = '#52c41a'; h1.innerHTML = '✅ 可点击「自动排课」，将向服务端请求'; }
+        document.getElementById('stepSchedulerBlock').style.display = 'block';
+    }
+
+    function handleFile(input) {
+        const file = input.files[0]; if (!file) return;
+        document.getElementById('fileName').innerText = "已加载: " + file.name;
+        const reader = new FileReader();
+        reader.onerror = () => {
+            document.getElementById('dataStat').innerHTML = '<span style="color:red">文件读取失败，请重试</span>';
+        };
+        reader.onload = (e) => {
+            try {
+                const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
+                parseData(rows);
+            } catch(err) {
+                console.error('解析 Excel 失败:', err);
+                document.getElementById('dataStat').innerHTML = `<span style="color:red">解析失败：${err.message || '请检查文件格式'}</span>`;
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    // 判断某行是否为有效班级行（排除"备课组长"、"班级数"等汇总/注释行）
+    function _isValidClassRow(cName) {
+        if (!cName) return false;
+        const s = String(cName).trim();
+        if (!s) return false;
+        // 过滤掉明显的非班级行：以"备"、"注"、"说明"开头，或者包含"组长"、"班级数"
+        const excludePatterns = ['备课组', '班级数', '课时', '注', '说明'];
+        if (excludePatterns.some(p => s.includes(p))) return false;
+        // 有效班级名通常包含"班"字，或者是"年级+数字"格式
+        return true;
+    }
+
+    function parseData(rows) {
+        const header = rows[0], periodsRow = rows[1], dataRows = rows.slice(3, 3 + 100);
+        rawTasks = []; classList = []; teacherList = []; subjectList = []; bzrList = []; finalGrid = {}; baselineGrid = {}; versionBaselineGrid = null; bzrMap = {};
+        lockedSubjects = new Set();
+        let classSet = new Set(), teacherSet = new Set(), subjectSet = new Set(), tempClassMap = {};
+
+        const peMaleIdx = header.findIndex(h => h && h.toString().includes("体育男"));
+        const peFemaleIdx = header.findIndex(h => h && h.toString().includes("体育女"));
+        const bzrIdx = header.findIndex(h => h && h.toString() === "班主任");
+
+        dataRows.forEach(row => {
+            const cName = row[0]; if (!_isValidClassRow(cName)) return;
+            classSet.add(cName); tempClassMap[cName] = row;
+            if(bzrIdx !== -1 && row[bzrIdx]) { bzrList.push(row[bzrIdx]); bzrMap[cName] = row[bzrIdx]; }
+            finalGrid[cName] = Array.from({length: 5}, () => Array(7).fill(null));
+        });
+        classList = Array.from(classSet);
+
+        let handledPE = new Set();
+        for(let i = 0; i < classList.length; i++) {
+            let cName = classList[i]; let row = tempClassMap[cName];
+            for (let j = 1; j < header.length; j++) {
+                let subject = header[j]; let p = parseInt(periodsRow[j]);
+                if (!subject || subject === "班主任" || isNaN(p) || p <= 0) continue;
+                if (j === peMaleIdx || j === peFemaleIdx) {
+                    subjectSet.add("体育");
+                    if (handledPE.has(cName)) continue;
+                    let pName = classList[(i % 2 === 0) ? i + 1 : i - 1];
+                    if (pName) {
+                        let tMale = row[peMaleIdx] || tempClassMap[pName]?.[peMaleIdx];
+                        let tFemale = row[peFemaleIdx] || tempClassMap[pName]?.[peFemaleIdx];
+                        rawTasks.push({ className: [cName, pName], subject: "体育", teachers: [tMale, tFemale].filter(t=>t), periods: p });
+                        handledPE.add(cName); handledPE.add(pName);
+                        tMale && teacherSet.add(tMale); tFemale && teacherSet.add(tFemale);
+                    }
+                } else {
+                    subjectSet.add(subject); let tName = row[j];
+                    if (tName) { teacherSet.add(tName); rawTasks.push({ className: [cName], subject: subject, teachers: [tName], periods: p }); }
+                }
+            }
+        }
+        teacherList = Array.from(teacherSet); subjectList = Array.from(subjectSet); 
+        window.originalRawTasks = JSON.parse(JSON.stringify(rawTasks)); 
+        
+        document.getElementById('dataStat').innerHTML = `<span style="color:#52c41a;font-weight:bold;">解析成功！</span> 共 ${classList.length}班, ${teacherList.length}师`;
+        setSchedulerButtonUnlocked(false);
+        const h0 = document.getElementById('mainSchedulerHint');
+        if (h0) { h0.style.color = '#fa8c16'; h0.innerHTML = '⚠️ Excel 已导入：请先点左侧「📚 设置自习与班会」保存后，再点「自动排课」'; }
+        document.getElementById('resetBtn').disabled = false;
+        document.getElementById('fillSettingsBlock').style.display = 'block';
+        document.getElementById('stepSchedulerBlock').style.display = 'block';
+        document.getElementById('btnFill').innerText = '📚 设置自习与班会';
+        document.getElementById('btnFill').style.background = '#faad14';
+        
+        document.getElementById('modalSubject').innerHTML = `<option value="">-- 空闲 --</option>` + subjectList.map(s => `<option value="${s}">${s}</option>`).join('');
+        document.getElementById('modalTeacher').innerHTML = `<option value="(无)">(无)</option>` + teacherList.map(t => `<option value="${t}">${t}</option>`).join('');
+        
+        snapshotBaseline(); // 【新增】导入 Excel 时设立新的基准快照
+        renderRuleForm(); saveGlobalState(); updateStepStatuses();
+        populatePrioritySubjectSelector(); refreshExportGradeFilter();
+        document.getElementById('viewTabs').style.display = 'block'; renderDualView();
+    }
+
+    function resetSchedule() {
+        if (!confirm("确定要重置课表吗？\n\n· 通过「自动排课」排出的课会被清空\n· 通过「分步排课锁定」的课（体育/音乐/信息）也会被清空\n· 班级视图「科目筛选」中已🔒锁定的科目整科保留\n· 只保留你在课表上手工双击固排的课（📌 图钉标记）")) return;
+        classList.forEach(c => {
+            if (!finalGrid[c]) return;
+            for (let d = 0; d < 5; d++) for (let p = 0; p < 7; p++) {
+                const cell = finalGrid[c][d][p];
+                if (!cell) continue;
+                if (subjectGridLockSet.has(cell.subject)) continue;
+                if (cell.isManual && !lockedSubjects.has(cell.subject)) continue;
+                finalGrid[c][d][p] = null;
+            }
+        });
+        lockedSubjects = new Set();
+        ['体育', '音乐', '信息'].forEach(s => _syncLockBtnUI(s, false));
+        const _logReset = document.getElementById('logArea');
+        if (_logReset) {
+            _logReset.style.display = 'block';
+            _logReset.innerHTML = '&gt; 排课日志：优先排课、自动排课、分步科目等运行后将显示在此。';
+        }
+        document.getElementById('errorReport').style.display = 'none';
+        saveGlobalState(); updateStepStatuses(); renderDualView();
+    }
+
+    async function autoSchedulePE() {
+        const log = document.getElementById('logArea');
+        log.style.display = 'block';
+        log.innerHTML = '> 正在请求服务端排体育课...<br>';
+        document.getElementById('btnAutoPE').disabled = true;
+        try {
+            const res = await apiFetchJson('/api/schedule/auto_pe', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    finalGrid, 
+                    rawTasks, 
+                    teacherList, 
+                    classList,
+                    userRules, // 【新增】将规则库传给后端
+                    bzrList    // 【新增】传入班主任列表供规则判断
+                })
+            });
+            if (res.success) {
+                finalGrid = res.finalGrid;
+                log.innerHTML = res.log.map(l => `> ${l}<br>`).join('');
+            } else {
+                log.innerHTML += `> ❌ 排课失败: ${res.message || '服务端错误'}<br>`;
+            }
+        } catch(e) {
+            log.innerHTML += `> ❌ ${e.message || '无法连接服务端'}<br>`;
+        }
+        document.getElementById('btnAutoPE').disabled = false;
+        saveGlobalState(); updateStepStatuses(); renderDualView();
+    }
+
+    async function autoScheduleSpecial(subjectName) {
+        const concurrencyInput = subjectName === '音乐' ? 'musicConcurrency' : 'itConcurrency';
+        const maxConcurrency = parseInt(document.getElementById(concurrencyInput)?.value || 1);
+        const log = document.getElementById('logArea');
+        log.style.display = 'block';
+        log.innerHTML = `> 正在请求服务端排${subjectName}课 (最大并发: ${maxConcurrency})...<br>`;
+        const btnId = subjectName === '音乐' ? 'btnAutoMusic' : 'btnAutoIT';
+        document.getElementById(btnId).disabled = true;
+        try {
+            const res = await apiFetchJson('/api/schedule/auto_special', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    finalGrid, 
+                    rawTasks, 
+                    teacherList, 
+                    classList, 
+                    subjectList, 
+                    subjectName, 
+                    maxConcurrency,
+                    userRules, // 【新增】将规则库传给后端
+                    bzrList    // 【新增】传入班主任列表供规则判断
+                })
+            });
+            if (res.success) {
+                finalGrid = res.finalGrid;
+                log.innerHTML = res.log.map(l => `> ${l}<br>`).join('');
+            } else {
+                log.innerHTML += `> ❌ 排课失败: ${res.message || '服务端错误'}<br>`;
+            }
+        } catch(e) {
+            log.innerHTML += `> ❌ ${e.message || '无法连接服务端'}<br>`;
+        }
+        document.getElementById(btnId).disabled = false;
+        saveGlobalState(); updateStepStatuses(); renderDualView();
+    }
+
+    function lockStepSubject(subjectName) {
+        let actualSubject = subjectName;
+        let matched = subjectList.find(s => s.includes(subjectName) || subjectName.includes(s));
+        if (matched) actualSubject = matched;
+
+        const isLocked = lockedSubjects.has(subjectName) || lockedSubjects.has(actualSubject);
+
+        if (isLocked) {
+            classList.forEach(c => {
+                for (let d = 0; d < 5; d++) for (let p = 0; p < 7; p++) {
+                    const cell = finalGrid[c]?.[d]?.[p];
+                    if (cell && (cell.subject === actualSubject || cell.subject === subjectName)) {
+                        cell.isManual = false;
+                    }
+                }
+            });
+            lockedSubjects.delete(subjectName);
+            lockedSubjects.delete(actualSubject);
+            saveGlobalState(); updateStepStatuses(); renderDualView();
+            _syncLockBtnUI(subjectName, false);
+        } else {
+            classList.forEach(c => {
+                for (let d = 0; d < 5; d++) for (let p = 0; p < 7; p++) {
+                    const cell = finalGrid[c]?.[d]?.[p];
+                    if (cell && (cell.subject === actualSubject || cell.subject === subjectName)) {
+                        cell.isManual = true;
+                    }
+                }
+            });
+            lockedSubjects.add(subjectName);
+            if (actualSubject !== subjectName) lockedSubjects.add(actualSubject);
+            saveGlobalState(); updateStepStatuses(); renderDualView();
+            _syncLockBtnUI(subjectName, true);
+        }
+    }
+
+    function _syncLockBtnUI(subjectName, locked) {
+        const btnMap = { '体育': 'btnLockPE', '音乐': 'btnLockMusic', '信息': 'btnLockIT' };
+        const btnId = btnMap[subjectName];
+        if (btnId) {
+            const btn = document.getElementById(btnId);
+            if (btn) {
+                btn.textContent = locked ? '🔓 解锁' : '🔒 锁定';
+                btn.style.background = locked ? '#1890ff' : '';
+            }
+        }
+        syncPriorityLockButtonUI();
+    }
+
+    // ===== 优先排特定科目 =====
+    function populatePrioritySubjectSelector() {
+        const sel = document.getElementById('prioritySubjectSel');
+        if (!sel) return;
+        sel.innerHTML = '<option value="">-- 选择科目 --</option>' + 
+            subjectList.map(s => `<option value="${s}">${s}</option>`).join('');
+    }
+
+    async function autoSchedulePrioritySubject() {
+        const sel = document.getElementById('prioritySubjectSel');
+        const subjName = sel ? sel.value.trim() : '';
+        if (!subjName) return alert('请先在下拉框中选择一个科目！');
+        const log = document.getElementById('logArea');
+        log.style.display = 'block';
+        log.innerHTML = `> 正在优先排「${subjName}」课，应用当前规则库...<br>`;
+        document.getElementById('btnAutoPrioritySubj').disabled = true;
+        try {
+            const res = await apiFetchJson('/api/schedule/auto_special', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    finalGrid, rawTasks, teacherList, classList, subjectList,
+                    subjectName: subjName,
+                    maxConcurrency: 99,   // 不限并发，由规则控制
+                    userRules, bzrList
+                })
+            });
+            if (res.success) {
+                finalGrid = res.finalGrid;
+                log.innerHTML = res.log.map(l => `> ${l}<br>`).join('');
+            } else {
+                log.innerHTML += `> ❌ 排课失败: ${res.message || '服务端错误'}<br>`;
+            }
+        } catch(e) {
+            log.innerHTML += `> ❌ ${e.message || '无法连接服务端'}<br>`;
+        }
+        document.getElementById('btnAutoPrioritySubj').disabled = false;
+        saveGlobalState(); updateStepStatuses(); renderDualView();
+    }
+
+    function lockPrioritySubject() {
+        const sel = document.getElementById('prioritySubjectSel');
+        const subjName = sel ? sel.value.trim() : '';
+        if (!subjName) return alert('请先选择科目！');
+        lockStepSubject(subjName);
+        syncPriorityLockButtonUI();
+    }
+
+    // ===== 规则构建器 =====
+    function renderRuleForm() {
+        if (teacherList.length === 0) return;
+        document.getElementById('noDataAlert').style.display = 'none'; 
+        document.getElementById('dynamicFormArea').style.display = 'block'; 
+        document.getElementById('addRuleBtn').disabled = false;
+
+        const category = document.getElementById('ruleCategory').value;
+        const formArea = document.getElementById('dynamicFormArea');
+        const actHTML = (name) => `<div class="action-links"><a href="#" onclick="toggleChecks('${name}', true); return false;">全选</a> | <a href="#" onclick="toggleChecks('${name}', false); return false;">反选</a></div>`;
+        const tChecks = actHTML('f_rule_t') + `<div class="check-group-box">` + teacherList.map(t => `<label><input type="checkbox" name="f_rule_t" value="${t}"> ${t}</label>`).join('') + `</div>`;
+        const sChecks = actHTML('f_rule_s') + `<div class="check-group-box">` + subjectList.map(s => `<label><input type="checkbox" name="f_rule_s" value="${s}"> ${s}</label>`).join('') + `</div>`;
+        const daysChecks = DAYS.map((d,i) => `<label><input type="checkbox" name="f_rule_day" value="${i}"> ${d}</label>`).join('');
+        const periodsChecks = PERIODS.map((p,i) => `<label><input type="checkbox" name="f_rule_period" value="${i}"> ${p.substring(0,3)}</label>`).join('');
+
+        let showType = 'all', showDays = true, showPeriods = true;
+        if (category === 'sync') { showType = 'subject_only'; showDays = false; showPeriods = false; }
+        if (category === 'class_sync') { showType = 'none'; showDays = false; showPeriods = false; } /* 星期在专用表单里 */
+        if (category === 'consecutive') { showType = 'subject_only'; showDays = true; showPeriods = false; }
+        if (category === 'daily_max') { showType = 'all'; showDays = true; showPeriods = false; }
+        if (category === 'max_days') { showType = 'teacher_role'; showDays = false; showPeriods = false; }
+        if (category === 'concurrent') { showType = 'none'; showDays = false; showPeriods = false; }
+        if (category === 'commute') { showType = 'campus'; showDays = false; showPeriods = false; }
+
+        let typeSelectorHTML = '';
+        if (showType === 'all') typeSelectorHTML = `<select class="form-control" id="f_rule_type" onchange="toggleRuleTarget()"><option value="teacher">特定教师</option><option value="subject">特定科目</option><option value="role">班主任角色</option></select>`;
+        else if (showType === 'teacher_role') typeSelectorHTML = `<select class="form-control" id="f_rule_type" onchange="toggleRuleTarget()"><option value="teacher" selected>特定教师</option><option value="role">班主任角色</option></select>`;
+        else if (showType === 'subject_only') typeSelectorHTML = `<select class="form-control" id="f_rule_type" disabled><option value="subject" selected>特定科目</option></select>`;
+        else if (showType === 'none') typeSelectorHTML = '';
+
+        let timeHTML = '';
+        if (showDays || showPeriods) {
+            timeHTML = `<div class="grid-2col" id="timeMatrix">`;
+            timeHTML += showDays ? `<div><div class="action-row"><label>限制周几:</label></div><div class="check-group-box flex-wrap-checks">${daysChecks}</div></div>` : `<div></div>`;
+            timeHTML += showPeriods ? `<div><div class="action-row"><label>限制节次:</label></div><div class="check-group-box flex-wrap-checks">${periodsChecks}</div></div>` : `<div></div>`;
+            timeHTML += `</div>`;
+        }
+
+        const clsChecks = actHTML('f_rule_cls') + `<div class="check-group-box">` + classList.map(c => `<label><input type="checkbox" name="f_rule_cls" value="${c}"> ${c}</label>`).join('') + `</div>`;
+
+        let unifiedBaseHTML = '';
+        if (category === 'concurrent') {
+            const venueChecks = [1, 2, 3, 4, 5].map(v =>
+                `<label><input type="checkbox" name="f_venue" value="${v}"> 场地${v}</label>`
+            ).join('');
+            unifiedBaseHTML = `<div class="unified-rule-box">
+                <div style="background:#f6ffed; border:1px solid #b7eb8f; border-radius:4px; padding:8px; margin-bottom:8px; font-size:11px; color:#135200;">
+                    💡 <b>场地并发：</b>勾选班级、科目（可多选），并在「场地1～场地5」中<strong>恰好勾选 1 个</strong>。所选班级在对应科目上共用该场地；<b>并发容量</b>表示同一节次该场地最多能容纳几个班同时上课（如填 1 则这些班该科不能在同一节次重叠）。
+                </div>
+                <div class="form-group"><div class="action-row"><label>班级（多选）:</label></div>${clsChecks}</div>
+                <div class="form-group" style="margin-top:8px;"><div class="action-row"><label>科目（多选）:</label></div>${sChecks}</div>
+                <div class="form-group" style="margin-top:8px;">
+                    <div class="action-row"><label>场地（必须且只能选 1 个）:</label></div>
+                    <div class="check-group-box flex-wrap-checks">${venueChecks}</div>
+                </div>
+            </div>`;
+        } else if (category === 'class_sync') {
+            const csDaysChecks = DAYS.map((d,i) => `<label><input type="checkbox" name="f_rule_day" value="${i}"> ${d}</label>`).join('');
+            unifiedBaseHTML = `<div class="unified-rule-box">
+                <div style="background:#f6ffed; border:1px solid #b7eb8f; border-radius:4px; padding:8px; margin-bottom:8px; font-size:11px; color:#135200;">
+                    💡 <b>多班同步：</b>勾选多个班后，所选科目须在同一节次合班。不选星期则全周课时都参与合班同步。<br/>
+                    若勾选「仅在这些天」：勾选 N 个星期 → 最多 N 个课时在对应星期做合班同步；<b>其余课时不在这些日里</b>，各班独立排。豁免教师分身冲突仅作用于上述合班同步的格子。
+                </div>
+                <div class="form-group"><div class="action-row"><label>选择班级（多选）:</label></div>${clsChecks}</div>
+                <div class="form-group" style="margin-top:8px;"><div class="action-row"><label>选择科目（多选）:</label></div>${sChecks}</div>
+                <div class="form-group" style="margin-top:8px;">
+                    <div class="action-row"><label>仅在这些天合班同步（不选=全周）:</label></div>
+                    <div class="check-group-box flex-wrap-checks">${csDaysChecks}</div>
+                </div>
+            </div>`;
+        } else if (category === 'commute') {
+            const makeCampusRow = (idx, campusValue, bgColor) => {
+                const nameAttr = `name="f_campus_cls_${idx}"`;
+                const checkboxes = classList.map(c => `<label><input type="checkbox" ${nameAttr} value="${c}"> ${c}</label>`).join('');
+                const removeBtn = idx >= 2 ? `<button type="button" onclick="this.closest('.campus-binding-row').remove()" style="background:none;border:none;color:#ff4d4f;cursor:pointer;font-size:18px;padding:0 4px;line-height:1;" title="删除校区">×</button>` : '';
+                return `<div class="campus-binding-row" data-campus-idx="${idx}" style="margin-bottom:10px;border:1px solid #eee;border-radius:6px;padding:10px;background:${bgColor};">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+                        <label style="font-size:12px;font-weight:bold;color:#444;white-space:nowrap;">校区名称:</label>
+                        <input type="text" class="form-control campus-name-input" value="${campusValue}" placeholder="校区名称" style="flex:1;max-width:180px;">
+                        ${removeBtn}
+                    </div>
+                    <div class="action-row"><label>属于该校区的班级（多选）:</label><div class="action-links"><a href="#" onclick="toggleChecks('f_campus_cls_${idx}',true);return false;">全选</a> | <a href="#" onclick="toggleChecks('f_campus_cls_${idx}',false);return false;">反选</a></div></div>
+                    <div class="check-group-box" style="max-height:120px;">${checkboxes}</div>
+                </div>`;
+            };
+            unifiedBaseHTML = `<div class="unified-rule-box">
+                <div style="background:#fff7e6;border:1px solid #ffd591;border-radius:4px;padding:8px;margin-bottom:10px;font-size:11px;color:#873800;">
+                    💡 <b>跨校区通勤：</b>为每个校区配置对应班级。若某教师同天在不同校区上课，两节之间自动预留缓冲节数。
+                </div>
+                <div id="campusBindingArea">
+                    ${makeCampusRow(0, '主校区', '#fafffe')}
+                    ${makeCampusRow(1, '', '#fffdf5')}
+                </div>
+                <button type="button" onclick="addCampusBindingRow()" style="margin-top:4px;background:#f5f5f5;color:#333;border:1px solid #d9d9d9;border-radius:4px;padding:4px 14px;font-size:12px;cursor:pointer;">+ 添加校区</button>
+            </div>`;
+        } else {
+            unifiedBaseHTML = `<div class="unified-rule-box">
+                ${typeSelectorHTML ? `<div class="form-group"><label>目标类型:</label>${typeSelectorHTML}</div>` : ''}
+                <div class="form-group" id="target_teacher_div" style="display:${showType==='subject_only'?'none':'block'}"><div class="action-row"><label>选择教师:</label></div>${tChecks}</div>
+                <div class="form-group" id="target_subject_div" style="display:${showType==='subject_only'?'block':'none'}"><div class="action-row"><label>选择科目:</label></div>${sChecks}</div>
+                <div class="form-group" id="target_role_div" style="display:none;"><label>角色:</label><input type="text" class="form-control" value="所有班主任" disabled></div>
+                ${timeHTML}
+            </div>`;
+        }
+
+        let extraHTML = '';
+        if (category === 'consecutive') extraHTML = `<div class="extra-setting-box"><div class="form-group"><label>应用模式:</label><select class="form-control" id="f_cons_mode"><option value="must_block">绝对连排</option><option value="exact_one_block">仅连排1次</option><option value="no_block">绝对散排</option><option value="prefer_spread">尽量散排（软约束）</option></select></div></div>`;
+        else if (category === 'daily_max') extraHTML = `<div class="extra-setting-box"><div class="form-group"><label>每日最高课时:</label><input type="number" class="form-control" id="f_daily_val" value="4" min="1" max="7"></div></div>`;
+        else if (category === 'max_days') extraHTML = `<div class="extra-setting-box"><div class="form-group"><label>每周最多驻校天数:</label><input type="number" class="form-control" id="f_days_val" value="3" min="1" max="5"></div></div>`;
+        else if (category === 'concurrent') extraHTML = `<div class="extra-setting-box"><div class="form-group"><label>该场地并发容量（同一节次最多允许多少个班同时在此场地上该科类课程）:</label><input type="number" class="form-control" id="f_venue_capacity" value="1" min="1" max="48"></div></div>`;
+        else if (category === 'commute') extraHTML = `<div class="extra-setting-box"><div class="form-group"><label>跨校区预留缓冲节数:</label><input type="number" class="form-control" id="f_comm_val" value="1" min="1" max="3"></div></div>`;
+
+        let priorityHTML = `<div class="extra-setting-box"><div class="form-group"><label>⭐ 规则优先级 (排课遇冲突时，优先满足高优先级):</label><select class="form-control" id="f_rule_priority" style="background: #fffbe6; border-color: #ffe58f; font-weight:bold; color: #faad14;"><option value="5">⭐⭐⭐⭐⭐ 必保 (最高)</option><option value="4">⭐⭐⭐⭐ 高</option><option value="3" selected>⭐⭐⭐ 中 (默认)</option><option value="2">⭐⭐ 低</option><option value="1">⭐ 尽量 (最低)</option></select></div></div>`;
+
+        formArea.innerHTML = unifiedBaseHTML + extraHTML + priorityHTML;
+    }
+
+    window.addCampusBindingRow = function() {
+        const area = document.getElementById('campusBindingArea');
+        if (!area) return;
+        const idx = area.querySelectorAll('.campus-binding-row').length;
+        const bgColors = ['#fafffe', '#fffdf5', '#f5f0ff', '#fff5f5', '#f0fff4'];
+        const bg = bgColors[idx % bgColors.length];
+        const checkboxes = classList.map(c => `<label><input type="checkbox" name="f_campus_cls_${idx}" value="${c}"> ${c}</label>`).join('');
+        const row = document.createElement('div');
+        row.className = 'campus-binding-row';
+        row.setAttribute('data-campus-idx', idx);
+        row.style.cssText = `margin-bottom:10px;border:1px solid #eee;border-radius:6px;padding:10px;background:${bg};`;
+        row.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+            <label style="font-size:12px;font-weight:bold;color:#444;white-space:nowrap;">校区名称:</label>
+            <input type="text" class="form-control campus-name-input" placeholder="新校区名称" style="flex:1;max-width:180px;">
+            <button type="button" onclick="this.closest('.campus-binding-row').remove()" style="background:none;border:none;color:#ff4d4f;cursor:pointer;font-size:18px;padding:0 4px;line-height:1;" title="删除校区">×</button>
+        </div>
+        <div class="action-row"><label>属于该校区的班级（多选）:</label><div class="action-links"><a href="#" onclick="toggleChecks('f_campus_cls_${idx}',true);return false;">全选</a> | <a href="#" onclick="toggleChecks('f_campus_cls_${idx}',false);return false;">反选</a></div></div>
+        <div class="check-group-box" style="max-height:120px;">${checkboxes}</div>`;
+        area.appendChild(row);
+    };
+
+    window.toggleRuleTarget = function() {
+        const typeEl = document.getElementById('f_rule_type');
+        if(!typeEl) return;
+        const type = typeEl.value;
+        document.getElementById('target_teacher_div').style.display = type === 'teacher' ? 'block' : 'none';
+        document.getElementById('target_subject_div').style.display = type === 'subject' ? 'block' : 'none';
+        document.getElementById('target_role_div').style.display = type === 'role' ? 'block' : 'none';
+    };
+
+    function addCustomRule() {
+        const category = document.getElementById('ruleCategory').value;
+        const priorityEl = document.getElementById('f_rule_priority');
+        const priority = priorityEl ? parseInt(priorityEl.value) : 3;
+
+        try {
+            if (category === 'class_sync') {
+                const classes  = Array.from(document.querySelectorAll('input[name="f_rule_cls"]:checked')).map(cb => cb.value);
+                const subjects = Array.from(document.querySelectorAll('input[name="f_rule_s"]:checked')).map(cb => cb.value);
+                let days = Array.from(document.querySelectorAll('input[name="f_rule_day"]:checked')).map(cb => parseInt(cb.value));
+                if (classes.length < 2)  return alert('请至少勾选 2 个班级！');
+                if (subjects.length < 1) return alert('请至少勾选 1 个科目！');
+                if (days.length === 0) days = [0,1,2,3,4];
+                const clsDesc  = classes.join(',');
+                const subjDesc = subjects.join(',');
+                const daysDesc = days.length === 5 ? '全周' : days.map(d=>DAYS[d]).join(',');
+                userRules.push({
+                    id: ruleIdCounter++, category,
+                    desc: `🔀 同步: <b>${clsDesc}</b> 的 <b>${subjDesc}</b>（${daysDesc} 合班同步）`,
+                    data: { classes, subjects, days, priority } 
+                });
+                renderActiveRules(); saveGlobalState();
+                return;
+            }
+
+            if (category === 'concurrent') {
+                const classes = Array.from(document.querySelectorAll('input[name="f_rule_cls"]:checked')).map(cb => cb.value);
+                const subjects = Array.from(document.querySelectorAll('input[name="f_rule_s"]:checked')).map(cb => cb.value);
+                const venues = Array.from(document.querySelectorAll('input[name="f_venue"]:checked')).map(cb => parseInt(cb.value, 10));
+                if (classes.length < 1) return alert('请至少勾选 1 个班级');
+                if (subjects.length < 1) return alert('请至少勾选 1 个科目');
+                if (venues.length !== 1) return alert('请在「场地1～场地5」中恰好勾选 1 个场地');
+                const venue = venues[0];
+                const capEl = document.getElementById('f_venue_capacity');
+                const capacity = capEl ? parseInt(capEl.value, 10) : 1;
+                if (!Number.isFinite(capacity) || capacity < 1) return alert('并发容量须为 ≥1 的整数');
+                const clsDesc = classes.length > 3 ? classes.slice(0, 3).join(',') + '等' : classes.join(',');
+                const subjDesc = subjects.length > 2 ? subjects.slice(0, 2).join(',') + '等' : subjects.join(',');
+                userRules.push({
+                    id: ruleIdCounter++, category: 'concurrent',
+                    desc: `🏛️ 场地${venue}: <b>${clsDesc}</b> × <b>${subjDesc}</b> 并发≤${capacity}`,
+                    data: { mode: 'venue', venue, capacity, classes, subjects, priority }
+                });
+                renderActiveRules(); saveGlobalState();
+                return;
+            }
+
+            if (category === 'commute') {
+                const rows = document.querySelectorAll('#campusBindingArea .campus-binding-row');
+                const campusBindings = [];
+                rows.forEach((row, idx) => {
+                    const nameInput = row.querySelector('.campus-name-input');
+                    const campusName = nameInput ? nameInput.value.trim() : '';
+                    const classes = Array.from(row.querySelectorAll('input[type="checkbox"]:checked')).map(cb => cb.value);
+                    if (campusName) campusBindings.push({ campus: campusName, classes });
+                });
+                const filled = campusBindings.filter(b => b.classes.length > 0);
+                if (campusBindings.length < 2) return alert('请至少配置两个校区！');
+                if (filled.length < 2) return alert('每个校区至少需要选择一个班级！');
+                const value = parseInt((document.getElementById('f_comm_val') || {value:'1'}).value) || 1;
+                const descParts = campusBindings.map(b => {
+                    const clsLabel = b.classes.length > 3 ? b.classes.slice(0,3).join(',') + '等' : b.classes.join(',') || '(未选班级)';
+                    return `${b.campus}[${clsLabel}]`;
+                });
+                const desc = `🚌 通勤: ${descParts.join(' | ')} 预留 <b>${value}</b> 节缓冲`;
+                userRules.push({ id: ruleIdCounter++, category: 'commute', desc, data: { campusBindings, value, priority } });
+                renderActiveRules(); saveGlobalState();
+                return;
+            }
+
+            const typeEl = document.getElementById('f_rule_type');
+            const type = typeEl ? typeEl.value : 'subject';
+            let targets = [];
+            if (type === 'teacher') targets = Array.from(document.querySelectorAll('input[name="f_rule_t"]:checked')).map(cb => cb.value);
+            else if (type === 'subject') targets = Array.from(document.querySelectorAll('input[name="f_rule_s"]:checked')).map(cb => cb.value);
+            else if (type === 'role') targets = ['班主任'];
+            if (targets.length === 0) return alert("请至少勾选一个目标对象！");
+
+            let days = Array.from(document.querySelectorAll('input[name="f_rule_day"]:checked') || []).map(cb => parseInt(cb.value));
+            let periods = Array.from(document.querySelectorAll('input[name="f_rule_period"]:checked') || []).map(cb => parseInt(cb.value));
+            let isAllDays = false, isAllPeriods = false;
+            if (days.length === 0) { days = [0,1,2,3,4]; isAllDays = true; }
+            if (periods.length === 0) { periods = [0,1,2,3,4,5,6]; isAllPeriods = true; }
+
+            let timeDescArr = [];
+            if (category === 'block' || category === 'whitelist') {
+                timeDescArr.push(`周${isAllDays?'全':days.map(d=>DAYS[d]).join(',')}`);
+                timeDescArr.push(`节${isAllPeriods?'全':periods.map(p=>p+1).join(',')}`);
+            } else if (category === 'consecutive' || category === 'daily_max' || category === 'commute') {
+                timeDescArr.push(`周${isAllDays?'全':days.map(d=>DAYS[d]).join(',')}`);
+            }
+            let timeDesc = timeDescArr.length > 0 ? `在 <b>[${timeDescArr.join(' ')}]</b> ` : '';
+            let targetDesc = targets.length > 2 ? targets.slice(0,2).join(',')+'等' : targets.join(',');
+            let ruleData = { type, targets, days, periods, priority }; 
+            let desc = '';
+
+            if (category === 'block') desc = `🚫 禁排: <b>${targetDesc}</b> ${timeDesc}不排课`;
+            else if (category === 'whitelist') desc = `✅ 锁定: <b>${targetDesc}</b> 只能${timeDesc}排课`;
+            else if (category === 'sync') desc = `📏 齐头: <b>${targetDesc}</b> 各班周总课时拉平`;
+            else if (category === 'consecutive') { ruleData.mode = document.getElementById('f_cons_mode').value; const modeLabel = {'must_block':'绝对连排','exact_one_block':'仅连1次','no_block':'绝对散排','prefer_spread':'尽量散排'}[ruleData.mode]||ruleData.mode; desc = `🔗 连堂: <b>${targetDesc}</b> ${timeDesc}设定为 ${modeLabel}`; }
+            else if (category === 'daily_max') { 
+                ruleData.value = parseInt(document.getElementById('f_daily_val').value); 
+                let prefix = type === 'subject' ? '该科目每班' : '';
+                desc = `⚖️ 负荷: <b>${targetDesc}</b> ${timeDesc}${prefix}每日最高 <b>${ruleData.value}</b> 节`; 
+            }
+            else if (category === 'max_days') { ruleData.value = parseInt(document.getElementById('f_days_val').value); desc = `📅 驻校: <b>${targetDesc}</b> 每周最多驻校 <b>${ruleData.value}</b> 天`; }
+            else if (category === 'commute') { ruleData.value = parseInt(document.getElementById('f_comm_val').value); desc = `🚌 通勤: <b>${targetDesc}</b> ${timeDesc}预留 <b>${ruleData.value}</b> 节缓冲`; }
+
+            userRules.push({ id: ruleIdCounter++, category, desc, data: ruleData });
+            renderActiveRules(); saveGlobalState();
+        } catch(e) { console.error(e); alert("生成规则失败，请检查输入！" + e.message); }
+    }
+    
+    async function removeRule(id) { 
+        userRules = userRules.filter(r => r.id !== id); 
+        renderActiveRules(); 
+        saveGlobalState(); 
+        await runConflictDetector(); 
+    }
+    
+    function renderActiveRules() {
+        const list = document.getElementById('activeRuleList');
+        if(userRules.length === 0) { list.innerHTML = `<div style="color:#999; text-align:center; padding: 14px;">暂无规则</div>`; return; }
+        list.innerHTML = userRules.map(r => {
+            const p = r.data?.priority || 3;
+            const stars = '⭐'.repeat(p);
+            return `<li class="rule-item">
+                <span class="rule-badge">${r.category}</span> <span style="font-size:10px; color:#faad14; margin-left: 4px;">${stars}</span><br>
+                ${r.desc}<span class="del-btn" onclick="removeRule(${r.id})">×</span>
+            </li>`;
+        }).join('');
+    }
+
+    // ===== 核心排课：调用服务端 API =====
+    function setSchedulerButtonUnlocked(unlocked) {
+        const b = document.getElementById('startBtn');
+        if (!b) return;
+        b.title = unlocked ? '主排课：POST /api/schedule/run' : '建议先完成「设置自习与班会」；仍可点此发起排课';
+    }
+
+    window.runScheduler = async function runScheduler() {
+        const btn = document.getElementById('startBtn');
+        if (!btn) {
+            alert('页面未找到「自动排课」按钮，请刷新后重试。');
+            return;
+        }
+        if (btn.getAttribute('data-sched-busy') === '1') return;
+
+        const hasZiXi = rawTasks.some(t => t.subject === '自习' || t.subject === '班会');
+        if (!hasZiXi) {
+            if (!confirm('未在任务中检测到「自习」或「班会」。\n\n点「确定」仍会向服务器发送 /api/schedule/run；点「取消」则中止。\n建议先在左侧「设置自习与班会」勾选并保存。')) {
+                return;
+            }
+        }
+
+        const log = document.getElementById('logArea');
+        log.style.display = 'block';
+        document.getElementById('errorReport').style.display = 'none';
+        log.innerHTML = '> 引擎启动... 正在向服务端请求排课计算，请稍候...<br>';
+        btn.setAttribute('data-sched-busy', '1');
+        btn.disabled = true;
+
+        let bodyStr;
+        try {
+            bodyStr = JSON.stringify({ rawTasks, finalGrid, classList, teacherList, bzrList, bzrMap, userRules });
+        } catch (serErr) {
+            log.innerHTML += `> ❌ 数据无法序列化为 JSON，请求未发出: ${serErr.message}<br>`;
+            btn.disabled = false;
+            btn.removeAttribute('data-sched-busy');
+            return;
+        }
+
+        try {
+            const res = await apiFetchJson('/api/schedule/run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: bodyStr
+            });
+            finalGrid = res.finalGrid != null ? res.finalGrid : finalGrid;
+            const lines = Array.isArray(res.log) && res.log.length ? res.log : ['（服务端未返回 log 字段）'];
+            log.innerHTML = lines.map(l => `> ${l}<br>`).join('');
+            await runConflictDetector();
+        } catch (e) {
+            log.innerHTML += `> ❌ 网络错误: ${e.message}<br>`;
+        } finally {
+            btn.disabled = false;
+            btn.removeAttribute('data-sched-busy');
+        }
+    };
+
+    async function runConflictDetector() {
+        try {
+            const res = await apiFetchJson('/api/schedule/detect_conflicts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ finalGrid, classList, teacherList, userRules, rawTasks, bzrList })
+            });
+            
+            const serverGrid = res.finalGrid || {};
+            classList.forEach(cls => {
+                if (!serverGrid[cls]) return;
+                for (let d = 0; d < 5; d++) {
+                    for (let p = 0; p < 7; p++) {
+                        const serverCell = serverGrid[cls]?.[d]?.[p];
+                        const localCell  = finalGrid[cls]?.[d]?.[p];
+                        if (localCell && serverCell) {
+                            localCell.conflicts = [...(serverCell.conflicts || [])];
+                        } else if (localCell && !serverCell) {
+                            localCell.conflicts = [];
+                        } else if (!localCell && serverCell) {
+                            if (!finalGrid[cls]) finalGrid[cls] = Array.from({length:5}, ()=>Array(7).fill(null));
+                            finalGrid[cls][d][p] = serverCell;
+                        }
+                    }
+                }
+            });
+            
+            const reportDiv = document.getElementById('errorReport');
+            const conflicts = Array.isArray(res.conflicts) ? res.conflicts : [];
+            const localConflicts = [];
+            classList.forEach(cls => {
+                for (let d = 0; d < 5; d++) for (let p = 0; p < 7; p++) {
+                    const cell = finalGrid[cls]?.[d]?.[p];
+                    if (cell?.conflicts?.length) cell.conflicts.forEach(c => { if (!localConflicts.includes(c)) localConflicts.push(c); });
+                }
+            });
+            const allConflicts = Array.from(new Set([...conflicts, ...localConflicts]));
+            
+            // 【新增】：体育课排查豁免的界面提示语
+            const peHintHtml = `<div style="margin-top: 10px; font-size: 12px; color: #d46b08; background: #fffbe6; padding: 8px; border-radius: 4px; border: 1px solid #ffe58f;">
+                ℹ️ <b>温馨提示：</b> 由于体育课经常涉及跨班合并等特殊情况，雷达探测已自动跳过对「体育」课的校验。请人工核对体育课是否排课正确。
+            </div>`;
+
+            if (allConflicts.length > 0) {
+                reportDiv.style.display = 'block';
+                reportDiv.style.background = '#fff2f0';
+                reportDiv.style.borderColor = '#ffccc7';
+                reportDiv.innerHTML = `<strong style="color:#cf1322">雷达探测到 ${allConflicts.length} 处违规：</strong><br>` +
+                    allConflicts.map(e => `<div class="error-item">${String(e)}</div>`).join('') + peHintHtml;
+            } else {
+                reportDiv.style.display = 'block';
+                reportDiv.style.background = '#f6ffed';
+                reportDiv.style.borderColor = '#b7eb8f';
+                reportDiv.innerHTML = `<strong style="color:#52c41a">✅ 雷达探测完成，未发现常规课程的违规冲突。</strong>` + peHintHtml;
+                // 没有冲突时，绿色的提示框展示 6 秒后自动收起
+                setTimeout(() => { reportDiv.style.display = 'none'; }, 6000);
+            }
+        } catch(e) {
+            console.error('冲突检测请求失败:', e);
+        }
+        saveGlobalState(); renderDualView();
+    }
+    
+    let currentEditCell = null;
+
+    // ===== 单击：选中 / 换课 (不改教师视图) =====
+    function onCellClick(c, d, p, evt) {
+        if (evt) evt.stopPropagation();
+        if (!currentUser) return;
+        const cell = finalGrid[c]?.[d]?.[p];
+
+        if (currentUser.role !== 'admin') return; // 非管理员不操作
+
+        if (clickSelectedCell) {
+            if (clickSelectedCell.c === c && clickSelectedCell.d === d && clickSelectedCell.p === p) {
+                clickSelectedCell = null; renderDualView(); return;
+            }
+            const srcCell = finalGrid[clickSelectedCell.c]?.[clickSelectedCell.d]?.[clickSelectedCell.p];
+            const dstCell = finalGrid[c]?.[d]?.[p];
+            if (!dstCell && srcCell) {
+                if (subjectGridLockSet.has(srcCell.subject)) {
+                    return alert('「' + srcCell.subject + '」已锁定，不可移动或换到空档');
+                }
+                finalGrid[c][d][p] = srcCell;
+                finalGrid[c][d][p].isManual = true;
+                finalGrid[clickSelectedCell.c][clickSelectedCell.d][clickSelectedCell.p] = null;
+                recentlySwappedCells = [{c, d, p}];
+                clickSelectedCell = null;
+                saveGlobalState(); renderDualView();
+                setTimeout(() => { recentlySwappedCells = []; renderDualView(); }, 3000);
+                return;
+            }
+            if (srcCell) {
+                if (subjectGridLockSet.has(srcCell.subject) || (dstCell && subjectGridLockSet.has(dstCell.subject))) {
+                    return alert('涉及已锁定科目，不可交换位置');
+                }
+                swapTargetCell = {c, d, p};
+                let srcDesc = `<b>${clickSelectedCell.c}</b> ${DAYS[clickSelectedCell.d]}第${clickSelectedCell.p+1}节 【${srcCell.subject}】(${srcCell.teachers.join(',')})`;
+                let dstDesc = dstCell 
+                    ? `<b>${c}</b> ${DAYS[d]}第${p+1}节 【${dstCell.subject}】(${dstCell.teachers.join(',')})` 
+                    : `<b>${c}</b> ${DAYS[d]}第${p+1}节 【空闲】`;
+                document.getElementById('swapConfirmContent').innerHTML = 
+                    `<div style="background:#fffbe6;padding:10px;border-radius:6px;border:1px solid #ffe58f;margin-bottom:10px;">📤 ${srcDesc}</div>` +
+                    `<div style="text-align:center;font-size:20px;margin:5px 0;">⇅</div>` +
+                    `<div style="background:#e6f7ff;padding:10px;border-radius:6px;border:1px solid #91d5ff;">📥 ${dstDesc}</div>`;
+                document.getElementById('modalOverlay').style.display = 'block';
+                document.getElementById('swapConfirmModal').style.display = 'block';
+                return;
+            }
+        }
+
+        if (cell) {
+            clickSelectedCell = {c, d, p};
+            renderDualView();
+        } else {
+            clickSelectedCell = null;
+            currentEditCell = {c, d, p};
+            document.getElementById('modalTitle').innerText = `${c} - ${DAYS[d]}第${p+1}节`;
+            document.getElementById('modalSubtitle').innerText = '当前为空档，可选择插入课程';
+            document.getElementById('swapBtn').style.display = 'none';
+
+            // ================== 修改部分：严格受控的级联下拉框 ==================
+            
+            // 1. 获取当前班级的专属科目
+            const classTasks = window.originalRawTasks.filter(t => t.className.includes(c));
+            const classSubjects = new Set();
+            classTasks.forEach(t => classSubjects.add(t.subject));
+
+            const subjSel = document.getElementById('modalSubject');
+            let subjHTML = `<option value="">-- 空闲 --</option>`;
+            Array.from(classSubjects).sort().forEach(s => {
+                subjHTML += `<option value="${s}">${s}</option>`;
+            });
+            subjSel.innerHTML = subjHTML;
+            subjSel.value = ''; // 默认不选
+
+            // 初始化教师下拉框为空
+            const teacherSel = document.getElementById('modalTeacher');
+            teacherSel.innerHTML = `<option value="(无)">(无)</option>`;
+
+            // 清理旧的事件监听，防止多次绑定
+            const newSubjSel = subjSel.cloneNode(true);
+            subjSel.parentNode.replaceChild(newSubjSel, subjSel);
+
+            // 2. 当选择科目时，只展示该班级该科目对应的老师
+            newSubjSel.addEventListener('change', function() {
+                const chosenSubj = this.value;
+                const ts = document.getElementById('modalTeacher');
+                ts.innerHTML = ''; // 清空
+
+                if (!chosenSubj) {
+                    ts.innerHTML = `<option value="(无)">(无)</option>`;
+                    return;
+                }
+
+                // 在原始任务列表中精确匹配当前班级和选定的科目
+                const matched = window.originalRawTasks.find(t =>
+                    isAlias(t.subject, chosenSubj) &&
+                    t.className.includes(currentEditCell.c)
+                );
+
+                if (matched && matched.teachers && matched.teachers.length > 0) {
+                    let tHTML = '';
+                    matched.teachers.forEach(teacher => {
+                        // 仅生成该科目分配的老师，并默认直接处于选中状态
+                        tHTML += `<option value="${teacher}" selected>${teacher}</option>`;
+                    });
+                    ts.innerHTML = tHTML;
+                } else {
+                    ts.innerHTML = `<option value="(无)">(无)</option>`;
+                }
+            });
+            // ================== 修改部分结束 ==================
+
+            document.getElementById('modalOverlay').style.display = 'block';
+            document.getElementById('editorModal').style.display = 'block';
+        }
+    }
+
+    function onCellDblClick(c, d, p, evt) {
+        if (evt) evt.stopPropagation();
+        if (!currentUser) return;
+        const cell = finalGrid[c]?.[d]?.[p];
+
+        if (cell && cell.teachers && cell.teachers.length > 0) {
+            let validTeachers = cell.teachers.filter(t => t !== '(无)' && t !== '(系统)');
+            if (validTeachers.length === 1) {
+                selectedTeacherForView = validTeachers[0];
+            } else if (validTeachers.length > 1) {
+                selectedTeacherForView = 'MULTI_' + validTeachers.join(',');
+            }
+            renderDualView();
+        }
+    }
+
+    function confirmSwap() {
+        if (!clickSelectedCell || !swapTargetCell) return;
+        let sc = clickSelectedCell, tc = swapTargetCell;
+        const a = finalGrid[sc.c]?.[sc.d]?.[sc.p];
+        const b = finalGrid[tc.c]?.[tc.d]?.[tc.p];
+        if ((a && subjectGridLockSet.has(a.subject)) || (b && subjectGridLockSet.has(b.subject))) {
+            alert('涉及已锁定科目，无法完成交换');
+            return;
+        }
+        let temp = finalGrid[tc.c][tc.d][tc.p];
+        finalGrid[tc.c][tc.d][tc.p] = finalGrid[sc.c][sc.d][sc.p];
+        if (finalGrid[tc.c][tc.d][tc.p]) finalGrid[tc.c][tc.d][tc.p].isManual = true;
+        finalGrid[sc.c][sc.d][sc.p] = temp;
+        if (finalGrid[sc.c][sc.d][sc.p]) finalGrid[sc.c][sc.d][sc.p].isManual = true;
+        recentlySwappedCells = [{c: sc.c, d: sc.d, p: sc.p}, {c: tc.c, d: tc.d, p: tc.p}];
+        clickSelectedCell = null; swapTargetCell = null;
+        document.getElementById('swapConfirmModal').style.display = 'none';
+        document.getElementById('modalOverlay').style.display = 'none';
+        saveGlobalState(); renderDualView();
+        setTimeout(() => { recentlySwappedCells = []; renderDualView(); }, 3500);
+    }
+
+    function cancelClickSwap() {
+        swapTargetCell = null;
+        document.getElementById('swapConfirmModal').style.display = 'none';
+        document.getElementById('modalOverlay').style.display = 'none';
+    }
+
+    // ===== 拖拽 =====
+    let dragSource = null;
+    function onDragStart(c, d, p, evt) {
+        const cell = finalGrid[c]?.[d]?.[p];
+        if (cell && subjectGridLockSet.has(cell.subject)) {
+            evt.preventDefault();
+            dragSource = null;
+            alert('「' + cell.subject + '」已锁定，不可拖拽');
+            return;
+        }
+        dragSource = {c, d, p};
+        evt.dataTransfer.effectAllowed = 'move';
+        evt.dataTransfer.setData('text/plain', `${c}|${d}|${p}`);
+        setTimeout(() => {
+            let el = document.querySelector(`[data-cell="${c}_${d}_${p}"]`);
+            if (el) el.classList.add('dragging');
+        }, 0);
+    }
+    function onDragEnd(evt) {
+        document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+        document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+        dragSource = null;
+    }
+    function onDragOver(evt) {
+        evt.preventDefault();
+        evt.dataTransfer.dropEffect = 'move';
+        let td = evt.target.closest('td[data-drop]');
+        if (td) td.classList.add('drag-over');
+    }
+    function onDragLeave(evt) {
+        let td = evt.target.closest('td[data-drop]');
+        if (td) td.classList.remove('drag-over');
+    }
+    function onDrop(c, d, p, evt) {
+        evt.preventDefault();
+        document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+        if (!dragSource) return;
+        if (dragSource.c === c && dragSource.d === d && dragSource.p === p) return;
+        const srcCell = finalGrid[dragSource.c]?.[dragSource.d]?.[dragSource.p];
+        const dstCell = finalGrid[c]?.[d]?.[p];
+        if (srcCell && subjectGridLockSet.has(srcCell.subject)) {
+            dragSource = null;
+            return alert('「' + srcCell.subject + '」已锁定，不可移动');
+        }
+        if (dstCell && subjectGridLockSet.has(dstCell.subject)) {
+            dragSource = null;
+            return alert('目标格为已锁定科目「' + dstCell.subject + '」，不可覆盖或交换');
+        }
+        let temp = finalGrid[c]?.[d]?.[p];
+        finalGrid[c][d][p] = finalGrid[dragSource.c][dragSource.d][dragSource.p];
+        if (finalGrid[c][d][p]) finalGrid[c][d][p].isManual = true;
+        finalGrid[dragSource.c][dragSource.d][dragSource.p] = temp;
+        if (finalGrid[dragSource.c][dragSource.d][dragSource.p]) finalGrid[dragSource.c][dragSource.d][dragSource.p].isManual = true;
+        recentlySwappedCells = [{c: dragSource.c, d: dragSource.d, p: dragSource.p}, {c, d, p}];
+        dragSource = null; clickSelectedCell = null;
+        saveGlobalState(); renderDualView();
+        setTimeout(() => { recentlySwappedCells = []; renderDualView(); }, 3500);
+    }
+
+    document.addEventListener('click', function(e) {
+        if (clickSelectedCell && !e.target.closest('.cell-card') && !e.target.closest('.cell-empty') && !e.target.closest('.modal') && !e.target.closest('td[data-drop]')) {
+            clickSelectedCell = null; renderDualView();
+        }
+    });
+
+    // ===== 版本管理 =====
+    function openVersionManager() {
+        document.getElementById('modalOverlay').style.display = 'block';
+        document.getElementById('versionModal').style.display = 'flex';
+        document.getElementById('versionNameInput').value = '';
+        document.getElementById('versionDescInput').value = '';
+        loadVersionList();
+    }
+
+    async function loadVersionList(attempt = 1) {
+        const tbody = document.getElementById('versionTableBody');
+        const badge = document.getElementById('versionCountBadge');
+        if (attempt === 1) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:#999;">加载中...</td></tr>';
+        }
+        try {
+            const res = await apiFetchJson('/api/versions/list');
+            if (!res.success) throw new Error('接口错误');
+            const versions = res.versions;
+            if (versions.length === 0 && attempt < 3) {
+                setTimeout(() => loadVersionList(attempt + 1), 800);
+                return;
+            }
+            badge.textContent = versions.length ? `(共 ${versions.length} 个版本)` : '';
+            if (versions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:30px; color:#999;">暂无版本，请先保存一个版本</td></tr>';
+                return;
+            }
+            tbody.innerHTML = versions.map(v => `
+                <tr style="border-bottom: 1px solid #f0f0f0; transition: background 0.15s;" onmouseover="this.style.background='#fafafa'" onmouseout="this.style.background=''">
+                    <td style="padding: 9px 10px; font-weight: 500; color: #1890ff;">${v.version_name}</td>
+                    <td style="padding: 9px 6px; color: #666;">${v.description || '<span style="color:#ccc">—</span>'}</td>
+                    <td style="padding: 9px 6px; color: #888; font-size: 11px; white-space: nowrap;">${v.created_at}</td>
+                    <td style="padding: 9px 6px; color: #888;">${v.created_by}</td>
+                    <td style="padding: 9px 6px; text-align: center; white-space: nowrap;">
+                        <button onclick="restoreVersion(${v.id}, '${v.version_name.replace(/'/g, "\\'")}')"
+                            style="background:#52c41a; color:#fff; border:none; border-radius:4px; padding:3px 10px; cursor:pointer; font-size:12px; margin-right:4px;">
+                            ⏪ 回滚
+                        </button>
+                        <button onclick="deleteVersion(${v.id}, '${v.version_name.replace(/'/g, "\\'")}')"
+                            style="background:#ff4d4f; color:#fff; border:none; border-radius:4px; padding:3px 10px; cursor:pointer; font-size:12px;">
+                            🗑 删除
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } catch(e) {
+            if (attempt < 3) {
+                setTimeout(() => loadVersionList(attempt + 1), 800);
+                return;
+            }
+            badge.textContent = '';
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:20px; color:#ff4d4f;">加载失败：${(e.message || '').replace(/</g, '&lt;')}</td></tr>`;
+        }
+    }
+
+    async function saveVersion() {
+        const name = document.getElementById('versionNameInput').value.trim();
+        const desc = document.getElementById('versionDescInput').value.trim();
+        if (!name) return alert('请填写版本名称');
+        if (Object.keys(finalGrid).length === 0) return alert('当前课表为空，无法保存版本');
+        const state = {
+            rawTasks, classList, teacherList, subjectList, bzrList,
+            userRules, finalGrid, ruleIdCounter, lockedSubjects: [...lockedSubjects],
+            subjectGridLocks: [...subjectGridLockSet], classViewSubjectFilter,
+            classViewVenueFilter: classViewVenueFilter || '', classViewGradeFilter: classViewGradeFilter || ''
+        };
+        try {
+            const res = await apiFetchJson('/api/versions/save', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ versionName: name, description: desc, createdBy: currentUser?.username || 'admin', state })
+            });
+            if (res.success) {
+                document.getElementById('versionNameInput').value = '';
+                document.getElementById('versionDescInput').value = '';
+                versionBaselineGrid = JSON.parse(JSON.stringify(finalGrid));
+                snapshotBaseline(); renderDualView(); loadVersionList();
+                alert(`✅ ${res.message}`);
+            } else { alert(`❌ ${res.message}`); }
+        } catch(e) { alert('保存失败：' + (e.message || '请检查后端连接')); }
+    }
+
+    async function restoreVersion(id, name) {
+        if (!confirm(`确定要回滚到版本「${name}」吗？\n当前课表将被覆盖（建议先保存当前版本）。`)) return;
+        try {
+            const res = await apiFetchJson('/api/versions/restore', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id })
+            });
+            if (res.success) {
+                const s = res.state;
+                rawTasks = s.rawTasks || []; classList = s.classList || [];
+                teacherList = s.teacherList || []; subjectList = s.subjectList || [];
+                bzrList = s.bzrList || []; userRules = stripObsoleteRules(s.userRules || []);
+                ruleIdCounter = s.ruleIdCounter || 1; finalGrid = s.finalGrid || {};
+                bzrMap = s.bzrMap || {}; window.originalRawTasks = s.originalRawTasks || [];
+                lockedSubjects = new Set(s.lockedSubjects || []);
+                subjectGridLockSet = new Set(s.subjectGridLocks || []);
+                classViewSubjectFilter = s.classViewSubjectFilter || '';
+                classViewVenueFilter = s.classViewVenueFilter || '';
+                classViewGradeFilter = s.classViewGradeFilter || '';
+                if (!classViewSubjectFilter) classViewVenueFilter = '';
+                closeModal('versionModal');
+                refreshAdminUiAfterDataLoad('已从保存的版本恢复');
+                if (Object.keys(finalGrid).length > 0) document.getElementById('viewTabs').style.display = 'block';
+                versionBaselineGrid = null; snapshotBaseline(); renderDualView();
+                saveGlobalState(); // 把回滚后的状态写入用户自己的存档
+                alert(`✅ ${res.message}`);
+            } else { alert(`❌ ${res.message}`); }
+        } catch(e) { alert('回滚失败：' + (e.message || '请检查后端连接')); }
+    }
+
+    async function deleteVersion(id, name) {
+        if (!confirm(`确定要删除版本「${name}」吗？此操作不可恢复。`)) return;
+        try {
+            const res = await apiFetchJson('/api/versions/delete', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id })
+            });
+            if (res.success) { loadVersionList(); } else { alert('删除失败'); }
+        } catch(e) { alert('删除失败：' + (e.message || '请检查后端连接')); }
+    }
+
+    // ===== 使用说明 =====
+    async function openManualModal() {
+        document.getElementById('modalOverlay').style.display = 'block';
+        const modal = document.getElementById('manualModal');
+        modal.style.display = 'flex';
+
+        // 管理员显示上传入口和提示
+        const isAdmin = currentUser?.role === 'admin';
+        document.getElementById('manualUploadZone').style.display = isAdmin ? 'inline' : 'none';
+        document.getElementById('manualUploadHint').style.display = isAdmin ? 'block' : 'none';
+
+        // 重置状态
+        document.getElementById('manualLoadingTip').style.display = 'block';
+        document.getElementById('manualNoFile').style.display = 'none';
+        document.getElementById('manualDocxContainer').innerHTML = '';
+        document.getElementById('manualDownloadBtn').style.display = 'inline-block';
+
+        try {
+            const res = await fetch(apiUrl('/api/manual/exists'));
+            const data = await res.json();
+            if (!data.exists) {
+                document.getElementById('manualLoadingTip').style.display = 'none';
+                document.getElementById('manualNoFile').style.display = 'flex';
+                document.getElementById('manualDownloadBtn').style.display = 'none';
+                return;
+            }
+            await renderManualPreview();
+        } catch (e) {
+            document.getElementById('manualLoadingTip').style.display = 'none';
+            document.getElementById('manualNoFile').style.display = 'flex';
+        }
+    }
+
+    async function renderManualPreview() {
+        document.getElementById('manualLoadingTip').style.display = 'block';
+        document.getElementById('manualNoFile').style.display = 'none';
+        document.getElementById('manualDocxContainer').innerHTML = '';
+        try {
+            const res = await fetch(apiUrl('/api/manual/raw'));
+            if (!res.ok) throw new Error('文档获取失败');
+            const arrayBuffer = await res.arrayBuffer();
+            document.getElementById('manualLoadingTip').style.display = 'none';
+            const container = document.getElementById('manualDocxContainer');
+            // docx-preview 渲染（需 JSZip + docx-preview 均已加载）
+            if (typeof docx === 'undefined' || typeof docx.renderAsync !== 'function') {
+                container.innerHTML = '<div style="padding:20px;color:#ff4d4f;">预览库未能加载，请刷新页面重试，或直接下载文档查看。</div>';
+                return;
+            }
+            await docx.renderAsync(arrayBuffer, container, null, {
+                className: 'docx-preview-wrap',
+                inWrapper: true,
+                ignoreWidth: false,
+                ignoreHeight: true,
+                renderHeaders: true,
+                renderFooters: true,
+                renderFootnotes: true,
+                useBase64URL: true,
+            });
+        } catch (e) {
+            document.getElementById('manualLoadingTip').style.display = 'none';
+            document.getElementById('manualNoFile').style.display = 'flex';
+            document.getElementById('manualNoFile').querySelector('div:nth-child(2)').textContent = '文档加载失败：' + (e.message || '未知错误');
+        }
+    }
+
+    function downloadManual() {
+        window.open(apiUrl('/api/manual'), '_blank');
+    }
+
+    async function uploadManual(input) {
+        const file = input.files[0];
+        if (!file) return;
+        if (!file.name.toLowerCase().endsWith('.docx')) {
+            alert('仅支持 .docx 格式');
+            input.value = '';
+            return;
+        }
+        const fd = new FormData();
+        fd.append('file', file);
+        try {
+            const res = await apiFetchJson('/api/manual', { method: 'POST', body: fd });
+            if (res.success) {
+                alert('上传成功！');
+                input.value = '';
+                await renderManualPreview();
+            } else {
+                alert('上传失败：' + (res.message || ''));
+                input.value = '';
+            }
+        } catch (e) {
+            alert('上传出错：' + (e.message || ''));
+            input.value = '';
+        }
+    }
+
+    function closeModal(specificId) {
+        const allModals = ['editorModal', 'fillModal', 'accountModal', 'swapConfirmModal', 'versionModal', 'manualModal'];
+        if (specificId) {
+            const el = document.getElementById(specificId);
+            if (el) el.style.display = 'none';
+        } else {
+            allModals.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
+        }
+        document.getElementById('modalOverlay').style.display = 'none';
+        if (!specificId || specificId === 'editorModal') {
+            currentEditCell = null;
+        }
+    }
+    function saveCellEdit() {
+        if(!currentEditCell) return;
+        const sub = document.getElementById('modalSubject').value, teachers = Array.from(document.getElementById('modalTeacher').selectedOptions).map(o => o.value);
+        if(!sub || teachers.length === 0) return alert("必须选择科目和老师");
+        finalGrid[currentEditCell.c][currentEditCell.d][currentEditCell.p] = { subject: sub, teachers: teachers, duration: 1, conflicts: [], isManual: true };
+        closeModal(); saveGlobalState(); renderDualView();
+    }
+    function clearCell() {
+        if(!currentEditCell) return; finalGrid[currentEditCell.c][currentEditCell.d][currentEditCell.p] = null;
+        closeModal(); saveGlobalState(); renderDualView();
+    }
+    function initiateSwap() {
+        clickSelectedCell = currentEditCell;
+        closeModal();
+        document.getElementById('actionHint').style.display = 'block';
+        renderDualView();
+    }
+    function cancelSwap() {
+        clickSelectedCell = null;
+        document.getElementById('actionHint').style.display = 'none'; renderDualView();
+    }
+
+    function teachersSignatureForCompare(cell) {
+        if (!cell || !cell.teachers || !Array.isArray(cell.teachers)) return '';
+        return [...cell.teachers].map(String).sort().join('\u0001');
+    }
+    function cellSchedulingDiffers(cur, base) {
+        if (!cur && !base) return false;
+        if (!cur || !base) return true;
+        if ((cur.subject || '') !== (base.subject || '')) return true;
+        return teachersSignatureForCompare(cur) !== teachersSignatureForCompare(base);
+    }
+    /** 仅导出变更时的对比源：优先「最近一次保存版本」快照，否则用当前基准快照 */
+    function getDeltaExportReferenceGrid() {
+        if (versionBaselineGrid && typeof versionBaselineGrid === 'object' && Object.keys(versionBaselineGrid).length > 0) {
+            return versionBaselineGrid;
+        }
+        return baselineGrid;
+    }
+
+    // 【新增】用于检查单元格是否被未保存的修改过（与 getDeltaExportReferenceGrid 一致）
+    function isCellChanged(c, d, p) {
+        const ref = getDeltaExportReferenceGrid();
+        if (!ref || Object.keys(ref).length === 0) return false;
+        const current = finalGrid[c]?.[d]?.[p];
+        const base = ref[c]?.[d]?.[p];
+        return cellSchedulingDiffers(current, base);
+    }
+
+    /** 相对参考快照统计有改动的班级与教师（用于「仅导出变更」xlsx） */
+    function collectChangedClassesAndTeachersForExport() {
+        const changedClasses = new Set();
+        const changedTeachers = new Set();
+        const refGrid = getDeltaExportReferenceGrid();
+        if (!refGrid || Object.keys(refGrid).length === 0) {
+            return { ok: false, reason: 'no_baseline' };
+        }
+        for (const c of classList) {
+            for (let d = 0; d < 5; d++) for (let p = 0; p < 7; p++) {
+                const cur = finalGrid[c]?.[d]?.[p];
+                const base = refGrid[c]?.[d]?.[p];
+                if (!cellSchedulingDiffers(cur, base)) continue;
+                changedClasses.add(c);
+                const addTs = (cell) => {
+                    if (!cell || !cell.teachers) return;
+                    cell.teachers.forEach(t => {
+                        if (t && t !== '(无)' && t !== '(系统)') changedTeachers.add(t);
+                    });
+                };
+                addTs(cur);
+                addTs(base);
+            }
+        }
+        if (changedClasses.size === 0 && changedTeachers.size === 0) {
+            return { ok: false, reason: 'no_diff' };
+        }
+        return {
+            ok: true,
+            classList: Array.from(changedClasses).sort((a, b) => a.localeCompare(b, 'zh-CN')),
+            teacherList: Array.from(changedTeachers).sort((a, b) => a.localeCompare(b, 'zh-CN')),
+        };
+    }
+
+    // ===== 核心渲染: 左右双视图 =====
+    function renderDualView() {
+        const out = document.getElementById('outputArea');
+
+        const mainPanel = document.getElementById('mainPanel');
+        const oldLeftPane = document.getElementById('viewPaneLeft');
+        const oldRightPane = document.getElementById('viewPaneRight');
+        
+        const scrollState = {
+            main: mainPanel ? mainPanel.scrollTop : 0,
+            left: oldLeftPane ? oldLeftPane.scrollTop : 0,
+            right: oldRightPane ? oldRightPane.scrollTop : 0
+        };
+
+        let classesToRender = classViewGradeFilter
+            ? classList.filter(c => classMatchesGradeFilter(c))
+            : classList;
+
+        let subjMap = {};
+        subjectList.forEach(s => subjMap[s] = new Set());
+        window.originalRawTasks.forEach(t => {
+            if (subjMap[t.subject]) {
+                t.teachers.forEach(teacher => {
+                    if (teacher !== '(无)' && teacher !== '(系统)') subjMap[t.subject].add(teacher);
+                });
+            }
+        });
+
+        let hintEl = document.getElementById('actionHint');
+        if (hintEl) {
+            if (clickSelectedCell) {
+                let sc = finalGrid[clickSelectedCell.c]?.[clickSelectedCell.d]?.[clickSelectedCell.p];
+                let hintText = sc ? `✦ 已选中 【${sc.subject}】(${clickSelectedCell.c} ${DAYS[clickSelectedCell.d]}第${clickSelectedCell.p+1}节) — 单击另一节课交换，或拖拽移动` : '';
+                document.getElementById('actionHintText').innerHTML = hintText;
+                hintEl.style.display = 'block';
+            } else {
+                hintEl.style.display = 'none';
+            }
+        }
+
+        let isAdmin = currentUser?.role === 'admin';
+        let teachersToRender = [];
+        let teacherDropdownSelected = selectedTeacherForView || (teacherList.length > 0 ? teacherList[0] : null);
+
+        if (!isAdmin) {
+            teacherDropdownSelected = currentUser.bound_teacher;
+            if (!teacherDropdownSelected) { out.innerHTML = '<div style="text-align:center; padding:40px; color:#999;">账号未绑定教师</div>'; return; }
+            let myClasses = new Set();
+            for(let c in finalGrid) for(let d=0; d<5; d++) for(let p=0; p<7; p++) { if(finalGrid[c]?.[d]?.[p]?.teachers.includes(teacherDropdownSelected)) myClasses.add(c); }
+            classesToRender = Array.from(myClasses);
+            teachersToRender = [teacherDropdownSelected];
+        } else {
+            if (teacherDropdownSelected === 'ALL') {
+                teachersToRender = [...teacherList].sort();
+            } else if (teacherDropdownSelected && teacherDropdownSelected.startsWith('SUBJ_')) {
+                let s = teacherDropdownSelected.replace('SUBJ_', '');
+                teachersToRender = Array.from(subjMap[s] || []).sort();
+            } else if (teacherDropdownSelected && teacherDropdownSelected.startsWith('MULTI_')) {
+                teachersToRender = teacherDropdownSelected.replace('MULTI_', '').split(',');
+            } else if (teacherDropdownSelected) {
+                teachersToRender = [teacherDropdownSelected];
+            }
+        }
+
+        if (classesToRender.length === 0 || Object.keys(finalGrid).length === 0) {
+            out.innerHTML = '<div style="text-align:center; padding:100px; color:#999;">导入 Excel 后，即可在此处排课</div>';
+            return;
+        }
+
+        let html = `<div class="dual-view-container">`;
+        
+        html += `<div class="view-pane-left" id="viewPaneLeft" style="flex: 2; min-width:0;">`;
+        html += `<div class="view-pane-header"><h3>🏫 班级视图</h3><span style="font-size:11px; color:#888;">单击选中/换课 | 拖拽移动 | <b>双击</b>查看教师课表</span></div>`;
+        if (isAdmin && subjectList.length > 0) {
+            const esc = (t) => String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+            html += `<div class="class-view-toolbar" style="padding: 8px 0 10px 0; border-bottom: 1px solid #f0f0f0; margin-bottom: 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">`;
+            const gradeList = getGradeList();
+            if (gradeList.length > 1) {
+                const esc2 = (t) => String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+                html += `<label style="font-size:12px; color:#555; white-space:nowrap;">年级:</label>`;
+                html += `<select id="classViewGradeFilter" onchange="classViewGradeFilter=this.value; renderDualView();" style="padding:4px 8px; border:1px solid #d9d9d9; border-radius:4px; font-size:12px; min-width:90px; max-width:140px;">`;
+                html += `<option value="">全部年级</option>`;
+                gradeList.forEach(g => { html += `<option value="${esc2(g)}" ${classViewGradeFilter===g?'selected':''}>${esc2(g)}</option>`; });
+                html += `</select><span style="color:#d9d9d9;">|</span>`;
+            }
+            html += `<label style="font-size:12px; color:#555; white-space:nowrap;">科目筛选:</label>`;
+            html += `<select id="classViewSubjectFilter" onchange="classViewSubjectFilter=this.value; classViewVenueFilter=''; syncClassViewSubjectLockBtn(); renderDualView();" style="padding:4px 8px; border:1px solid #d9d9d9; border-radius:4px; font-size:12px; min-width:120px; max-width:200px;">`;
+            html += `<option value="">全部科目</option>`;
+            subjectList.slice().sort((a,b)=>a.localeCompare(b,'zh-CN')).forEach(s => {
+                html += `<option value="${esc(s)}" ${classViewSubjectFilter === s ? 'selected' : ''}>${esc(s)}</option>`;
+            });
+            html += `</select>`;
+            const venueOpts = classViewSubjectFilter ? getVenueOptionsForSubjectFilter(classViewSubjectFilter) : [];
+            if (venueOpts.length > 0) {
+                html += `<label style="font-size:12px; color:#555; white-space:nowrap;">场地:</label>`;
+                html += `<select id="classViewVenueFilter" onchange="classViewVenueFilter=this.value; renderDualView();" style="padding:4px 8px; border:1px solid #d9d9d9; border-radius:4px; font-size:12px; min-width:100px;">`;
+                html += `<option value="">全部场地</option>`;
+                venueOpts.forEach(v => {
+                    html += `<option value="${v}" ${String(classViewVenueFilter) === String(v) ? 'selected' : ''}>场地${v}</option>`;
+                });
+                html += `</select>`;
+            }
+            html += `<button type="button" id="btnClassViewSubjectLock" class="btn" style="width:auto;padding:4px 12px;font-size:12px;" onclick="toggleClassViewSubjectLock()" disabled>🔒 锁定科目</button>`;
+            html += `<span style="font-size:11px; color:#999;">仅显示所选科目；有场地规则时可再按场地筛选（<b>科目+场地</b>时右侧为场地占用表）；锁定后该科不可拖拽/删除且左侧「重置」不清空</span>`;
+            html += `</div>`;
+        }
+        html += `<div class="class-grid-2col">`; 
+
+        classesToRender.forEach(c => {
+            let bzrName = bzrMap[c] || '';
+            html += `<div class="class-card">`;
+            html += `<div class="class-card-header"><span>${c}</span>${bzrName ? `<span class="bzr-tag">班主任: ${bzrName}</span>` : ''}</div>`;
+            html += `<table><tr><th style="width:24px;"></th><th>一</th><th>二</th><th>三</th><th>四</th><th>五</th></tr>`;
+            for (let p = 0; p < 7; p++) {
+                if (p === 4) html += `<tr class="noon"><td colspan="6" style="height:12px; font-size:9px;">午休</td></tr>`;
+                html += `<tr><td style="background:#fafafa; font-size:9px; font-weight:bold; padding:0;">${p+1}</td>`;
+                for (let d = 0; d < 5; d++) {
+                    const it = finalGrid[c]?.[d]?.[p];
+                    let isSelected = clickSelectedCell && clickSelectedCell.c === c && clickSelectedCell.d === d && clickSelectedCell.p === p;
+                    let isSwapped = recentlySwappedCells.some(s => s.c === c && s.d === d && s.p === p);
+                    let conflictCls = it?.conflicts?.length > 0 ? 'conflict' : '';
+                    let selectCls = isSelected ? 'cell-selected' : '';
+                    let swapCls = isSwapped ? 'cell-swapped' : '';
+                    let unsavedCls = isCellChanged(c, d, p) ? 'cell-unsaved' : ''; // 【新增】未保存标识
+                    
+                    let dropAttrs = isAdmin ? `data-drop="1" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop('${c}',${d},${p},event)"` : '';
+                    
+                    if (it) {
+                        const subjLock = subjectGridLockSet.has(it.subject);
+                        const matchSubject = !classViewSubjectFilter || it.subject === classViewSubjectFilter;
+                        let matchVenue = true;
+                        if (matchSubject && classViewSubjectFilter && classViewVenueFilter) {
+                            const venues = getVenuesForClassSubject(c, it.subject);
+                            const vf = parseInt(classViewVenueFilter, 10);
+                            matchVenue = venues.length > 0 && venues.includes(vf);
+                        }
+                        const matchFilter = matchSubject && matchVenue;
+                        let dragAttrs = (isAdmin && !subjLock) ? `draggable="true" ondragstart="onDragStart('${c}',${d},${p},event)" ondragend="onDragEnd(event)"` : '';
+                        let dimHint = '';
+                        if (matchSubject && !matchVenue) dimHint = '非所选场地';
+                        else if (!matchSubject) dimHint = `非筛选科目：${it.subject}`;
+                        const titleFull = (it.conflicts && it.conflicts.length ? it.conflicts.join('\n') + '\n' : '') + (matchFilter ? '' : dimHint);
+                        const titleAttr = escAttr((subjLock ? '🔒锁定科目 ' : '') + titleFull);
+                        html += `<td ${dropAttrs} onclick="onCellClick('${c}',${d},${p},event)" ondblclick="onCellDblClick('${c}',${d},${p},event)" data-cell="${c}_${d}_${p}">`;
+                        if (matchFilter) {
+                            html += `<div class="cell-card ${conflictCls} ${selectCls} ${swapCls} ${unsavedCls}" ${dragAttrs} data-cell="${c}_${d}_${p}" title="${titleAttr}">`;
+                            html += `${it.isManual ? '<span class="manual-pin">📌</span>' : ''}${subjLock ? '<span style="position:absolute;top:0;right:0;font-size:10px;line-height:1;" title="科目已锁定">🔒</span>' : ''}`;
+                            html += `<b style="color:#1890ff;">${it.subject}</b>`;
+                            html += `<span style="color:#888; font-size:9px;">${it.teachers.filter(t=>t!=='(无)').join(',')}</span>`;
+                            html += `</div>`;
+                        } else {
+                            html += `<div class="cell-card cell-filter-dimmed ${conflictCls} ${selectCls} ${swapCls} ${unsavedCls}" ${dragAttrs} data-cell="${c}_${d}_${p}" title="${escAttr(titleFull)}">`;
+                            html += `<span class="cell-filter-hint">···</span><div style="font-size:8px;color:#ccc;margin-top:2px;">${it.subject}</div>`;
+                            html += `</div>`;
+                        }
+                        html += `</td>`;
+                    } else {
+                        html += `<td ${dropAttrs} onclick="onCellClick('${c}',${d},${p},event)">`;
+                        let emptyUnsavedCls = isCellChanged(c, d, p) ? 'cell-empty-unsaved' : ''; // 【新增】空档修改标识
+                        html += `<div class="cell-empty ${swapCls} ${emptyUnsavedCls}" style="font-size:9px;">${isAdmin?'+':''}</div></td>`;
+                    }
+                }
+                html += `</tr>`;
+            }
+            html += `</table></div>`;
+        });
+
+        html += `</div></div>`;
+        html += `<div class="dual-divider" id="dualDivider"></div>`;
+        html += `<div class="view-pane-right" id="viewPaneRight" style="flex: 1; min-width:220px;">`;
+        const venueViewMode = isAdmin && classViewSubjectFilter && classViewVenueFilter;
+        const venueViewNum = venueViewMode ? parseInt(classViewVenueFilter, 10) : NaN;
+        const showVenuePane = venueViewMode && venueViewNum >= 1 && venueViewNum <= 5;
+
+        if (showVenuePane) {
+            const esc = (t) => String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+            html += `<div class="view-pane-header"><h3>🏛️ 场地视图</h3>`;
+            html += `<span style="font-size:11px; color:#666; white-space:nowrap;">场地${venueViewNum} · ${esc(classViewSubjectFilter)}</span></div>`;
+            html += `<div style="font-size:11px; color:#888; margin-bottom:6px; padding: 4px 8px; background:#f0fff4; border-radius:4px; border:1px solid #d9f7be;">`;
+            html += `按规则绑定到该场地与科目的班级汇总；同一节次可多班并列。班级视图改为「全部场地」或换科目后恢复教师视图。</div>`;
+            html += `<table><tr><th style="width:30px;">节次</th><th>周一</th><th>周二</th><th>周三</th><th>周四</th><th>周五</th></tr>`;
+            for (let p = 0; p < 7; p++) {
+                if (p === 4) html += `<tr class="noon"><td colspan="6">午休</td></tr>`;
+                html += `<tr><td style="background:#fafafa; font-weight:bold;">${p+1}</td>`;
+                for (let d = 0; d < 5; d++) {
+                    const slotMatches = [];
+                    for (const c of classList) {
+                        if (!cellBelongsToVenueSubjectFilter(c, d, p, classViewSubjectFilter, venueViewNum)) continue;
+                        const cell = finalGrid[c][d][p];
+                        slotMatches.push({ className: c, cell });
+                    }
+                    slotMatches.sort((a, b) => a.className.localeCompare(b.className, 'zh-CN'));
+                    const foundClass = slotMatches.length ? slotMatches[0].className : '';
+                    const classesLabel = slotMatches.map(m => m.className).join(' / ');
+                    const teacherLine = slotMatches.map(m => {
+                        const ts = (m.cell.teachers || []).filter(t => t !== '(无)' && t !== '(系统)');
+                        return ts.length ? ts.join(',') : '(无)';
+                    }).join(' · ');
+                    const allConflicts = [];
+                    slotMatches.forEach(m => { (m.cell.conflicts || []).forEach(x => { if (!allConflicts.includes(x)) allConflicts.push(x); }); });
+
+                    let isChanged = false;
+                    const refGridForVenue = getDeltaExportReferenceGrid();
+                    if (refGridForVenue && Object.keys(refGridForVenue).length > 0) {
+                        const baseMatches = [];
+                        for (const bc of classList) {
+                            if (!cellBelongsToVenueSubjectFilter(bc, d, p, classViewSubjectFilter, venueViewNum, refGridForVenue)) continue;
+                            const bcell = refGridForVenue[bc]?.[d]?.[p];
+                            if (bcell) baseMatches.push({ className: bc, cell: bcell });
+                        }
+                        baseMatches.sort((a, b) => a.className.localeCompare(b.className, 'zh-CN'));
+                        const curNames = slotMatches.map(m => m.className).join('|');
+                        const baseNames = baseMatches.map(m => m.className).join('|');
+                        if (curNames !== baseNames) isChanged = true;
+                        else if (slotMatches.length) {
+                            for (const m of slotMatches) {
+                                const b = refGridForVenue[m.className]?.[d]?.[p];
+                                if (cellSchedulingDiffers(m.cell, b)) { isChanged = true; break; }
+                            }
+                        }
+                    }
+
+                    if (slotMatches.length) {
+                        let isCon = allConflicts.length > 0;
+                        let isSelected = clickSelectedCell && clickSelectedCell.d === d && clickSelectedCell.p === p &&
+                            slotMatches.some(m => m.className === clickSelectedCell.c);
+                        let isSwapped = recentlySwappedCells.some(s => s.d === d && s.p === p &&
+                            slotMatches.some(m => m.className === s.c));
+                        let tdBg = '';
+                        if (!isCon && isSelected) tdBg = 'background:#fffbe6;border:2px solid #faad14;';
+                        else if (!isCon && isSwapped) tdBg = 'background:#f6ffed;border:2px solid #52c41a;';
+                        let unsavedCls = isChanged ? 'cell-unsaved' : '';
+                        const conTitle = allConflicts.length ? escAttr(allConflicts.join('\n')) : '';
+                        html += `<td class="${isCon ? 'td-conflict-cell' : ''}" style="${tdBg}" onclick="onCellClick('${foundClass}',${d},${p},event)" ondblclick="onCellDblClick('${foundClass}',${d},${p},event)">`;
+                        html += `<div class="cell-card teacher-slot-multi ${isCon ? 'conflict' : ''} ${isSelected ? 'cell-selected' : ''} ${isSwapped ? 'cell-swapped' : ''} ${unsavedCls}" title="${conTitle}">`;
+                        html += `<span class="teacher-view-classes">${esc(classesLabel)}</span>`;
+                        html += `<span class="teacher-view-subj">${esc(teacherLine)}</span>`;
+                        html += `</div></td>`;
+                    } else {
+                        if (isChanged) {
+                            html += `<td style="background:#f9f0ff; border: 2px dashed #d3adf7;"><div class="cell-empty-unsaved" style="color:#b37feb; font-size:9px; border:none; height:100%; display:flex; align-items:center; justify-content:center;">已移出</div></td>`;
+                        } else {
+                            html += `<td style="color:#ddd;">-</td>`;
+                        }
+                    }
+                }
+                html += `</tr>`;
+            }
+            html += `</table>`;
+        } else {
+        html += `<div class="view-pane-header"><h3>👩‍🏫 教师视图</h3>`;
+        
+        html += `<select onchange="selectedTeacherForView=this.value; renderDualView();" style="padding:3px 6px; border:1px solid #d9d9d9; border-radius:4px; font-size:12px; max-width:160px;">`;
+        if (isAdmin) {
+            html += `<option value="ALL" style="font-weight:bold; color:#1890ff;" ${teacherDropdownSelected === 'ALL' ? 'selected' : ''}>🌍 -- 查看全校所有教师 --</option>`;
+            if (teacherDropdownSelected && teacherDropdownSelected.startsWith('MULTI_')) {
+                let names = teacherDropdownSelected.replace('MULTI_', '');
+                html += `<option value="${teacherDropdownSelected}" selected style="color:#faad14; font-weight:bold;">🤝 联合视图: ${names}</option>`;
+            }
+            html += `<optgroup label="📚 按科目查看教研组">`;
+            subjectList.sort().forEach(s => {
+                if (subjMap[s].size > 0) {
+                    let val = 'SUBJ_' + s;
+                    html += `<option value="${val}" ${teacherDropdownSelected === val ? 'selected' : ''}>${s}组 (${subjMap[s].size}人)</option>`;
+                }
+            });
+            html += `</optgroup>`;
+            html += `<optgroup label="👤 单人查看">`;
+            teacherList.sort().forEach(t => {
+                if(t !== '(无)' && t !== '(系统)') {
+                    html += `<option value="${t}" ${t === teacherDropdownSelected ? 'selected' : ''}>${t}${bzrList.includes(t) ? ' (班主任)' : ''}</option>`;
+                }
+            });
+            html += `</optgroup>`;
+        } else {
+            html += `<option value="${teacherDropdownSelected}" selected>${teacherDropdownSelected}${bzrList.includes(teacherDropdownSelected) ? ' (班主任)' : ''}</option>`;
+        }
+        html += `</select></div>`;
+        html += `<div style="font-size:11px; color:#888; margin-bottom:6px; padding: 4px 8px; background:#f0f7ff; border-radius:4px;">💡 左侧课表<b>双击</b>某节课，右侧将自动跳转至该任课教师</div>`;
+
+        if (teachersToRender.length > 0) {
+            teachersToRender.forEach(tName => {
+                if (tName === '(无)' || tName === '(系统)') return;
+
+                let isBzr = bzrList.includes(tName);
+                let weekTotal = 0;
+                for(let c in finalGrid) { if(classViewGradeFilter && !classMatchesGradeFilter(c)) continue; for(let d=0; d<5; d++) for(let p=0; p<7; p++) { if(finalGrid[c]?.[d]?.[p]?.teachers.includes(tName)) weekTotal++; } }
+                
+                html += `<div style="margin-top: 10px; margin-bottom:6px; font-size:13px; font-weight:bold; color:#333; border-left: 3px solid #1890ff; padding-left: 6px; background: #fafafa;">`;
+                html += `${tName} ${isBzr ? '<span style="color:#ff4d4f; font-size:11px;">(班主任)</span>' : ''}`;
+                html += ` <span style="color:#888; font-size:11px;">周课时: ${weekTotal}</span>`;
+                html += `</div>`;
+
+                html += `<table><tr><th style="width:30px;">节次</th><th>周一</th><th>周二</th><th>周三</th><th>周四</th><th>周五</th></tr>`;
+                for (let p = 0; p < 7; p++) {
+                    if (p === 4) html += `<tr class="noon"><td colspan="6">午休</td></tr>`;
+                    html += `<tr><td style="background:#fafafa; font-weight:bold;">${p+1}</td>`;
+                    for (let d = 0; d < 5; d++) {
+                        let slotMatches = [];
+                        for (let c in finalGrid) {
+                            if (classViewGradeFilter && !classMatchesGradeFilter(c)) continue;
+                            const cell = finalGrid[c]?.[d]?.[p];
+                            if (cell && cell.teachers.includes(tName)) slotMatches.push({ className: c, cell });
+                        }
+                        slotMatches.sort((a, b) => a.className.localeCompare(b.className, 'zh-CN'));
+                        let found = slotMatches.length ? slotMatches[0].cell : null;
+                        let foundClass = slotMatches.length ? slotMatches[0].className : '';
+                        const classesLabel = slotMatches.map(m => m.className).join(' / ');
+                        const allConflicts = [];
+                        slotMatches.forEach(m => { (m.cell.conflicts || []).forEach(x => { if (!allConflicts.includes(x)) allConflicts.push(x); }); });
+
+                        // 【新增】比对教师视图与参考快照是否变更 (包括从无到有、从有到无；支持同一时段多班)
+                        let isChanged = false;
+                        const refGridForTeacher = getDeltaExportReferenceGrid();
+                        if (refGridForTeacher && Object.keys(refGridForTeacher).length > 0) {
+                            let baseMatches = [];
+                            for (let bc in refGridForTeacher) {
+                                const bcell = refGridForTeacher[bc]?.[d]?.[p];
+                                if (bcell && bcell.teachers.includes(tName)) baseMatches.push({ className: bc, cell: bcell });
+                            }
+                            baseMatches.sort((a, b) => a.className.localeCompare(b.className, 'zh-CN'));
+                            const curNames = slotMatches.map(m => m.className).join('|');
+                            const baseNames = baseMatches.map(m => m.className).join('|');
+                            if (curNames !== baseNames) isChanged = true;
+                            else if (slotMatches.length) {
+                                for (const m of slotMatches) {
+                                    const b = refGridForTeacher[m.className]?.[d]?.[p];
+                                    if (cellSchedulingDiffers(m.cell, b)) { isChanged = true; break; }
+                                }
+                            }
+                        }
+
+                        if (found) {
+                            let isCon = allConflicts.length > 0;
+                            let isSelected = clickSelectedCell && clickSelectedCell.d === d && clickSelectedCell.p === p &&
+                                slotMatches.some(m => m.className === clickSelectedCell.c);
+                            let isSwapped = recentlySwappedCells.some(s => s.d === d && s.p === p &&
+                                slotMatches.some(m => m.className === s.c));
+                            let tdClass = isCon ? 'td-conflict-cell' : '';
+                            let tdBg = '';
+                            if (!isCon && isSelected) tdBg = 'background:#fffbe6;border:2px solid #faad14;';
+                            else if (!isCon && isSwapped) tdBg = 'background:#f6ffed;border:2px solid #52c41a;';
+                            let unsavedCls = isChanged ? 'cell-unsaved' : '';
+                            const conTitle = allConflicts.length ? allConflicts.join('\\n').replace(/"/g, '&quot;') : '';
+                            const subjSet = [...new Set(slotMatches.map(m => m.cell.subject))];
+                            const subjLine = subjSet.length === 1 ? subjSet[0] : subjSet.join('·');
+
+                            html += `<td class="${tdClass}" style="${tdBg}" onclick="onCellClick('${foundClass}',${d},${p},event)" ondblclick="onCellDblClick('${foundClass}',${d},${p},event)">`;
+                            html += `<div class="cell-card teacher-slot-multi ${isCon ? 'conflict' : ''} ${isSelected ? 'cell-selected' : ''} ${isSwapped ? 'cell-swapped' : ''} ${unsavedCls}" title="${conTitle}"><span class="teacher-view-classes">${classesLabel}</span><span class="teacher-view-subj">${subjLine}</span></div>`;
+                            html += `</td>`;
+                        } else {
+                            if (isChanged) {
+                                html += `<td style="background:#f9f0ff; border: 2px dashed #d3adf7;"><div class="cell-empty-unsaved" style="color:#b37feb; font-size:9px; border:none; height:100%; display:flex; align-items:center; justify-content:center;">已移出</div></td>`;
+                            } else {
+                                html += `<td style="color:#ddd;">-</td>`;
+                            }
+                        }
+                    }
+                    html += `</tr>`;
+                }
+                html += `</table>`;
+            });
+        } else {
+            html += `<div style="text-align:center; padding:40px; color:#999;">无对应的教师数据</div>`;
+        }
+        }
+        html += `</div>`;
+        html += `</div>`;
+
+        out.innerHTML = html;
+        setTimeout(() => {
+            const gsel = document.getElementById('classViewGradeFilter');
+            if (gsel) gsel.value = classViewGradeFilter || '';
+            const sel = document.getElementById('classViewSubjectFilter');
+            if (sel) {
+                sel.value = classViewSubjectFilter || '';
+                if (typeof syncClassViewSubjectLockBtn === 'function') syncClassViewSubjectLockBtn();
+            }
+            const vsel = document.getElementById('classViewVenueFilter');
+            if (vsel) {
+                const opts = classViewSubjectFilter ? getVenueOptionsForSubjectFilter(classViewSubjectFilter) : [];
+                const vf = String(classViewVenueFilter || '');
+                if (!vf || opts.map(String).includes(vf)) vsel.value = vf;
+                else { classViewVenueFilter = ''; vsel.value = ''; }
+            }
+        }, 0);
+
+        function restoreScroll() {
+            const newLeftPane = document.getElementById('viewPaneLeft');
+            const newRightPane = document.getElementById('viewPaneRight');
+            if (newLeftPane) newLeftPane.scrollTop = scrollState.left;
+            if (newRightPane) newRightPane.scrollTop = scrollState.right;
+            if (mainPanel) mainPanel.scrollTop = scrollState.main;
+        }
+
+        restoreScroll(); 
+        setTimeout(restoreScroll, 0); 
+        bindDualViewDivider();
+    }
+    
+    let storedUser = localStorage.getItem('lastPaikeUser');
+    if(storedUser) { currentUser = JSON.parse(storedUser); initApp(); }
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' || e.keyCode === 27) {
+            if (clickSelectedCell) cancelSwap();
+            closeModal();
+            return;
+        }
+        if ((e.key === 'Delete' || e.key === 'Backspace') && clickSelectedCell) {
+            const tag = document.activeElement?.tagName?.toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+            const { c, d, p } = clickSelectedCell;
+            const cell = finalGrid[c]?.[d]?.[p];
+            if (!cell) { clickSelectedCell = null; return; }
+            if (subjectGridLockSet.has(cell.subject)) {
+                e.preventDefault();
+                return alert('「' + cell.subject + '」已锁定，不可删除（含重置保留）');
+            }
+            if (cell.isManual) {
+                if (!confirm(`「${cell.subject}」是手工固排课（📌），确定要删除吗？`)) return;
+            }
+            finalGrid[c][d][p] = null;
+            clickSelectedCell = null;
+            saveGlobalState(); renderDualView();
+            e.preventDefault();
+        }
+    });
+
+    async function exportScheduleXlsx() {
+        if (Object.keys(finalGrid).length === 0) {
+            return alert("当前没有可导出的课表数据！");
+        }
+        const deltaOnly = document.getElementById('exportChangedOnlyXlsx')?.checked;
+        const exportGrade = document.getElementById('exportGradeFilter')?.value || '';
+
+        // 按年级过滤班级列表
+        let exportClassList = exportGrade
+            ? classList.filter(c => extractGrade(c) === exportGrade)
+            : classList;
+        if (exportGrade && exportClassList.length === 0) {
+            return alert(`所选年级「${exportGrade}」没有对应的班级数据。`);
+        }
+
+        const gradeSuffix = exportGrade ? `_${exportGrade}` : '';
+        let payload = { finalGrid, classList: exportClassList, bzrMap, rawTasks };
+        if (exportGrade) payload.gradeLabel = exportGrade;
+        let fname = `课表${gradeSuffix}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+        if (deltaOnly) {
+            const diff = collectChangedClassesAndTeachersForExport();
+            if (!diff.ok) {
+                if (diff.reason === 'no_baseline') {
+                    return alert('尚未建立对比基准。请先导入课表或从「版本管理」恢复；若要「仅相对某次保存版本」导出变更，请先在该版本基础上点「保存版本」成功后再微调。');
+                }
+                return alert('当前课表与基准一致，没有可单独导出的变更。');
+            }
+            let diffClasses = exportGrade ? diff.classList.filter(c => extractGrade(c) === exportGrade) : diff.classList;
+            if (exportGrade && diffClasses.length === 0) return alert(`所选年级「${exportGrade}」没有变更的班级。`);
+            // 只保留在该年级有课的教师
+            let diffTeachers = diff.teacherList;
+            if (exportGrade) {
+                const gradeTeachers = new Set();
+                diffClasses.forEach(c => { for(let d=0;d<5;d++) for(let p=0;p<7;p++) { const cell=finalGrid[c]?.[d]?.[p]; if(cell) cell.teachers.forEach(t=>gradeTeachers.add(t)); } });
+                diffTeachers = diff.teacherList.filter(t => gradeTeachers.has(t));
+            }
+            payload = { finalGrid, classList: diffClasses, classesForTeacherScan: exportClassList, teacherFilter: diffTeachers, bzrMap, rawTasks };
+            if (exportGrade) payload.gradeLabel = exportGrade;
+            fname = `课表${gradeSuffix}_仅变更_${diffClasses.length}班_${diffTeachers.length}师_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        }
+        try {
+            const r = await fetch(apiUrl('/api/schedule/export_xlsx'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (!r.ok) {
+                const err = await r.json().catch(() => ({}));
+                return alert("❌ 导出失败：" + (err.message || r.statusText));
+            }
+            const blob = await r.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fname;
+            document.body.appendChild(a); a.click(); a.remove();
+            URL.revokeObjectURL(url);
+        } catch (e) {
+            alert("❌ 导出失败：" + e.message);
+        }
+    }
+
+    function importScheduleAuto(input) {
+        const file = input.files[0];
+        if (!file) return;
+        const name = file.name.toLowerCase();
+        if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+            importScheduleXlsx(file).finally(() => { input.value = ''; });
+        } else if (name.endsWith('.json')) {
+            importSchedule(input);   
+        } else {
+            alert("不支持的文件格式，请选择 .xlsx 或 .json");
+            input.value = '';
+        }
+    }
+
+    async function importScheduleXlsx(file) {
+        if (Object.keys(finalGrid).length > 0 || classList.length > 0) {
+            if (!confirm("导入将完全覆盖当前的课表/班级/教师/课程名单，确定继续？")) return;
+        }
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('rawTasks', JSON.stringify(window.originalRawTasks || []));
+        try {
+            const r = await fetch(apiUrl('/api/schedule/import_xlsx'), { method: 'POST', body: fd });
+            // 👇 新增：先判断后端返回的是不是 JSON
+            const contentType = r.headers.get("content-type");
+            if (!contentType || !contentType.includes("application/json")) {
+                const text = await r.text();
+                console.error("服务端返回了非 JSON 错误页:", text);
+                throw new Error(`服务端异常 (HTTP 状态码: ${r.status})，请检查宝塔 Python 运行日志。`);
+            }
+            const data = await r.json();
+            if (!data.success) {
+                return alert("❌ 导入失败：" + (data.message || '未知错误'));
+            }
+
+            finalGrid   = data.finalGrid   || {};
+            classList   = data.classList   || [];
+            subjectList = data.subjectList || [];
+            bzrList     = data.bzrList     || [];
+            bzrMap      = data.bzrMap      || {};
+            rawTasks    = data.rawTasks    || [];
+            teacherList = data.teacherList || [];
+            window.originalRawTasks = JSON.parse(JSON.stringify(rawTasks));
+            lockedSubjects = new Set();
+            subjectGridLockSet = new Set();
+            classViewSubjectFilter = '';
+            classViewVenueFilter = '';
+            classViewGradeFilter = '';
+
+            document.getElementById('modalSubject').innerHTML =
+                `<option value="">-- 空闲 --</option>` + subjectList.map(s => `<option value="${s}">${s}</option>`).join('');
+            document.getElementById('modalTeacher').innerHTML =
+                `<option value="(无)">(无)</option>` + teacherList.map(t => `<option value="${t}">${t}</option>`).join('');
+
+            setSchedulerButtonUnlocked(true);
+            document.getElementById('resetBtn').disabled = false;
+            document.getElementById('fillSettingsBlock').style.display = 'block';
+            document.getElementById('stepSchedulerBlock').style.display = 'block';
+            const vt = document.getElementById('viewTabs'); if (vt) vt.style.display = 'block';
+
+            const hi = document.getElementById('mainSchedulerHint');
+            if (hi) {
+                hi.style.color = '#52c41a';
+                hi.innerHTML = '✅ 已从 xlsx 导入完整课表，可直接查看/微调，或重新排课。';
+            }
+
+            versionBaselineGrid = null;
+            snapshotBaseline();
+            renderRuleForm();
+            saveGlobalState();
+            updateStepStatuses();
+            refreshExportGradeFilter();
+            renderDualView();
+            await runConflictDetector();
+
+            const warnMsg = (data.warnings && data.warnings.length)
+                ? `\n（${data.warnings.length} 条解析告警，详见控制台）` : '';
+            if (data.warnings && data.warnings.length) console.warn('xlsx 导入告警:', data.warnings);
+
+            document.getElementById('dataStat').innerHTML =
+                `<span style="color:#52c41a;font-weight:bold;">✅ xlsx 导入成功</span> 共 ${classList.length} 班`;
+            alert(`✅ 导入成功！共 ${classList.length} 个班级${warnMsg}`);
+        } catch (e) {
+            alert("❌ 导入失败：" + e.message);
+        }
+    }
+
+    function exportSchedule() {
+        if (Object.keys(finalGrid).length === 0) return alert("当前没有可导出的课表数据！");
+        const data = { 
+            finalGrid, classList, teacherList, subjectList, bzrList, bzrMap, 
+            rawTasks, originalRawTasks: window.originalRawTasks, 
+            lockedSubjects: Array.from(lockedSubjects),
+            subjectGridLocks: Array.from(subjectGridLockSet),
+            classViewSubjectFilter: classViewSubjectFilter || '',
+            classViewVenueFilter: classViewVenueFilter || ''
+        };
+        const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `课表数据_${new Date().toISOString().slice(0,10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    function importSchedule(input) {
+        const file = input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            try {
+                const data = JSON.parse(e.target.result);
+                finalGrid = data.finalGrid || {};
+                classList = data.classList || [];
+                teacherList = data.teacherList || [];
+                subjectList = data.subjectList || [];
+                bzrList = data.bzrList || [];
+                bzrMap = data.bzrMap || {};
+                rawTasks = data.rawTasks || [];
+                window.originalRawTasks = data.originalRawTasks || [];
+                lockedSubjects = new Set(data.lockedSubjects || []);
+                subjectGridLockSet = new Set(data.subjectGridLocks || []);
+                classViewSubjectFilter = data.classViewSubjectFilter || '';
+                classViewVenueFilter = data.classViewVenueFilter || '';
+                if (!classViewSubjectFilter) classViewVenueFilter = '';
+                
+                document.getElementById('dataStat').innerHTML = `<span style="color:#52c41a;font-weight:bold;">成功加载本地课表！</span> 共 ${classList.length}班, ${teacherList.length}师`;
+                setSchedulerButtonUnlocked(true);
+                const hz = data.rawTasks?.some(t => t.subject === '自习' || t.subject === '班会');
+                const hi = document.getElementById('mainSchedulerHint');
+                if (hi) {
+                    if (hz) { hi.style.color = '#52c41a'; hi.innerHTML = '✅ 可点击「自动排课」请求主引擎（<code>/api/schedule/run</code>）。'; }
+                    else { hi.style.color = '#fa8c16'; hi.innerHTML = '⚠️ 导入的数据中若无自习/班会任务，点「自动排课」会提示先补齐。'; }
+                }
+                document.getElementById('resetBtn').disabled = false;
+                document.getElementById('fillSettingsBlock').style.display = 'block';
+                document.getElementById('stepSchedulerBlock').style.display = 'block';
+                document.getElementById('viewTabs').style.display = 'block';
+                
+                document.getElementById('modalSubject').innerHTML = `<option value="">-- 空闲 --</option>` + subjectList.map(s => `<option value="${s}">${s}</option>`).join('');
+                document.getElementById('modalTeacher').innerHTML = `<option value="(无)">(无)</option>` + teacherList.map(t => `<option value="${t}">${t}</option>`).join('');
+                
+                versionBaselineGrid = null;
+                snapshotBaseline();
+                saveGlobalState();
+                updateStepStatuses();
+                renderRuleForm();
+                renderDualView();
+                await runConflictDetector();
+                alert("✅ 课表数据导入成功！");
+            } catch(err) {
+                alert("❌ 导入失败：JSON 文件格式不正确或损坏。");
+            }
+            input.value = ""; 
+        };
+        reader.readAsText(file);
+    }
+
+    function exportRules() {
+        if (userRules.length === 0) return alert("当前规则库为空，无需导出！");
+        const data = { userRules, ruleIdCounter };
+        const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `排课规则库_${new Date().toISOString().slice(0,10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    function importRules(input) {
+        const file = input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const data = JSON.parse(e.target.result);
+                if (data.userRules) {
+                    userRules = stripObsoleteRules(data.userRules);
+                    ruleIdCounter = data.ruleIdCounter || (Math.max(0, ...userRules.map(r => r.id)) + 1);
+                    renderActiveRules();
+                    saveGlobalState();
+                    alert("✅ 规则库导入成功！");
+                } else {
+                    alert("❌ 导入失败：未找到规则数据。");
+                }
+            } catch(err) {
+                alert("❌ 导入失败：JSON 文件格式不正确。");
+            }
+            input.value = ""; 
+        };
+        reader.readAsText(file);
+    }
+</script>
+</body>
+</html>

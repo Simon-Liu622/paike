@@ -1,0 +1,24 @@
+.DS_Store
+.env
+.env.*
+.venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.log
+.cache/
+dist/
+build/
+node_modules/
+verification-*.png
+*-deploy.zip
+
+# Local/runtime data with user credentials or saved schedules
+paike_users.json
+paike_users.json.bak
+paike_state*.json
+bot_state_*.json
+schedule_versions.json
+
+# Local assistant/tool settings
+.claude/
